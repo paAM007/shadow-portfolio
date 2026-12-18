@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # API, operator CLI and daily worker share this image: `docker run IMAGE <shadowpf command>`.
-FROM python:3.13-slim AS build
+FROM python:3.15-slim AS build
 # Behind a TLS-inspecting corporate proxy, pass its CA as a build secret (it is not kept in the image):
 #   docker build --secret id=extra_ca,src=/path/to/corp-ca.pem backend
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never UV_PROJECT_ENVIRONMENT=/app/.venv
@@ -14,7 +14,7 @@ RUN --mount=type=secret,id=extra_ca,required=false \
     if [ -s /run/secrets/extra_ca ]; then export SSL_CERT_FILE=/run/secrets/extra_ca; fi; \
     uv sync --locked --no-dev --no-editable
 
-FROM python:3.13-slim
+FROM python:3.15-slim
 RUN useradd --system --uid 10001 --home-dir /app shadowpf
 WORKDIR /app
 COPY --from=build /app/.venv /app/.venv
