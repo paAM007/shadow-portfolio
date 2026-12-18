@@ -100,6 +100,15 @@ def test_expired_wrong_audience_and_unsigned_tokens_are_rejected(client: TestCli
     assert client.get("/api/v1/me", headers=_token(base | {"exp": now + timedelta(minutes=5)})).status_code == 200
 
 
+def test_demo_sign_in_lists_the_demo_people(client: TestClient) -> None:
+    r = client.get("/api/v1/dev/users")
+    assert r.status_code == 200
+    people = {u["subject"]: u for u in r.json()}
+    assert people["demo:cio"]["roles"] == ["reviewer"]
+    assert people["demo:p-01"]["style"]
+    assert people["demo:cio"]["style"] is None
+
+
 def test_unknown_demo_user_cannot_get_a_token(client: TestClient) -> None:
     assert client.post("/api/v1/dev/token", json={"subject": "someone-else"}).status_code == 404
 

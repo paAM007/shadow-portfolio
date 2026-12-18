@@ -1,0 +1,86 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import { Navigate, Route, Routes, useNavigate } from "react-router-dom";
+import { completeOidcSignIn, getToken, loadConfig, onAuthChange } from "./api/auth";
+import { useMe } from "./api/hooks";
+import type { PublicConfig } from "./api/types";
+import { Shell } from "./components/Shell";
+import { ErrorBox, Loading } from "./components/ui";
+import { AuditPage } from "./pages/Audit";
+import { PortfolioPage } from "./pages/Portfolio";
+import { ReviewPage } from "./pages/Review";
+import { SignIn } from "./pages/SignIn";
+
+function useSignedIn(): boolean | null {
+  const [state, setState] = useState<boolean | null>(null);
+  const qc = useQueryClient();
+  useEffect(() => {
+    const check = () => getToken().then((t) => setState(!!t));
+    const off = onAuthChange(() => {
+      qc.clear();
+      void check();
+    });
+    void check();
+    return () => {
+      off();
+    };
+  }, [qc]);
+  return state;
+}
+
+function Callback() {
+  const nav = useNavigate();
+  const [err, setErr] = useState<unknown>(null);
+  useEffect(() => {
+    completeOidcSignIn().then((to) => nav(to.startsWith("/") ? to : "/", { replace: true }), setErr);
+  }, [nav]);
+  return err ? <div className="page"><ErrorBox error={err} /></div> : <div className="page"><Loading /></div>;
+}
+
+function Home() {
+  const me = useMe();
+  if (me.isLoading) return <div className="page"><Loading /></div>;
+  if (me.error || !me.data) return <div className="page"><ErrorBox error={me.error} /></div>;
+  const m = me.data;
+  const cohort = m.cohorts[0];
+  if (m.portfolios[0]) return <Navigate to={`/p/${m.portfolios[0].id}/overview`} replace />;
+  if (cohort && (m.roles.includes("reviewer") || m.roles.includes("compliance"))) return <Navigate to={`/review/${cohort.id}`} replace />;
+  if (m.roles.includes("compliance") || m.roles.includes("operator")) return <Navigate to="/audit" replace />;
+  return (
+    <div className="page">
+      <div className="note note-info">
+        You are signed in as {m.name}, but no programme is assigned to you yet. A programme admin adds participants and
+        reviewers.
+      </div>
+    </div>
+  );
+}
+
+export function App() {
+  const [cfg, setCfg] = useState<PublicConfig | null>(null);
+  const [cfgErr, setCfgErr] = useState<unknown>(null);
+  useEffect(() => {
+    loadConfig().then(setCfg, setCfgErr);
+  }, []);
+  const signedIn = useSignedIn();
+
+  if (cfgErr) return <div className="page"><ErrorBox error={cfgErr} /></div>;
+  if (!cfg || signedIn === null) return null;
+  return (
+    <Routes>
+      <Route path="/auth/callback" element={<Callback />} />
+      <Route path="/signin" element={<SignIn cfg={cfg} />} />
+      {signedIn ? (
+        <Route element={<Shell cfg={cfg} />}>
+          <Route index element={<Home />} />
+          <Route path="/p/:pid/:tab?" element={<PortfolioPage />} />
+          <Route path="/review/:cid" element={<ReviewPage />} />
+          <Route path="/audit" element={<AuditPage />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Route>
+      ) : (
+        <Route path="*" element={<Navigate to="/signin" replace />} />
+      )}
+    </Routes>
+  );
+}

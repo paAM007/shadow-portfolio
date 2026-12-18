@@ -32,7 +32,6 @@ from .instruments import (
     FUTURES,
     OPTIONS,
     AssetClass,
-    Bucket,
     DerivativePurpose,
     Instrument,
     OptionType,
@@ -47,7 +46,7 @@ from .ledger import (
     mark_futures,
     settle_due,
 )
-from .liquidity import LiquidityParams
+from .liquidity import LiquidityParams, liquid_assets
 from .market import MarketData
 from .money import ZERO, D, nav, rupees, safe_div, units
 from .orders import Fill, Order, OrderStatus
@@ -495,9 +494,9 @@ def check_order(
     )
     impact_lines.append(
         ImpactLine(
-            "Cash",
-            safe_div(buckets_b[Bucket.CASH], before_val.net_assets),
-            safe_div(buckets_a[Bucket.CASH], after_val.net_assets),
+            "Liquid assets (cash and money market)",
+            safe_div(liquid_assets(before_val), before_val.net_assets),
+            safe_div(liquid_assets(after_val), after_val.net_assets),
         )
     )
     return OrderCheck(

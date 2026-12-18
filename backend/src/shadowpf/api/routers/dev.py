@@ -24,7 +24,8 @@ def demo_users() -> list[dict[str, Any]]:
         roles: dict[Any, set[str]] = {}
         for ra in s.scalars(select(RoleAssignment)):
             roles.setdefault(ra.user_id, set()).add(ra.role)
-        styles = dict(s.execute(select(Portfolio.owner_id, Portfolio.display_name).where(Portfolio.kind == "shadow")))
+        q = select(Portfolio.owner_id, Portfolio.display_name).where(Portfolio.kind == "shadow")
+        styles = {owner: name for owner, name in s.execute(q)}
         return [
             {"subject": u.subject, "name": u.name, "roles": sorted(roles.get(u.id, set())), "style": styles.get(u.id)}
             for u in s.scalars(select(User).where(User.subject.like("demo:%")).order_by(User.subject))
