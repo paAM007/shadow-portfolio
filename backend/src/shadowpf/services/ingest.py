@@ -147,3 +147,117 @@ def mark_holiday(s: Session, on: date) -> None:
     row = s.get(TradingDay, on)
     if row is not None:
         s.delete(row)
+
+
+class SetupError(ValueError):
+    """A scheme or holdings file that cannot be loaded as it is."""
+
+
+def load_scheme(s: Session, path: Path, *, replace_rules: bool = False) -> tuple[str, bool]:
+    """Create or update a scheme from its YAML file, pinning a copy of its rule pack.
+
+    The rule pack is copied into the database so that later edits to the YAML on disk cannot change
+    the limits of a programme that is already running. Changing the pinned rules of a scheme with an
+    active or closed programme needs ``replace_rules=True`` and is meant to be audited by the caller.
+    Returns the scheme id and whether it was newly created.
+    """
+    import yaml
+
+    from shadowpf.db.models import Cohort, Scheme
+    from shadowpf.domain.rules import RulePack
+    from shadowpf.domain.scheme import RULEPACK_DIR, scheme_from_mapping
+
+    m = yaml.safe_load(path.read_text(encoding="utf-8"))
+    if not isinstance(m, dict):
+        raise SetupError(f"{path.name}: expected a mapping at the top level")
+    ref = str(m.get("rule_pack", "flexi_cap"))
+    pack_path = Path(ref) if Path(ref).suffix else RULEPACK_DIR / f"{ref}.yaml"
+    if not pack_path.is_absolute() and not pack_path.exists():
+        pack_path = path.parent / pack_path
+    if not pack_path.exists():
+        raise SetupError(f"rule pack {ref!r} not found")
+    pack = yaml.safe_load(pack_path.read_text(encoding="utf-8"))
+    try:
+        config = scheme_from_mapping(m, RulePack.from_mapping(pack))
+    except (KeyError, TypeError, ValueError, ArithmeticError) as exc:
+        raise SetupError(f"{path.name}: {exc}") from None
+    if not config.plans:
+        raise SetupError(f"{path.name}: a scheme needs at least one plan")
+    if config.primary_plan not in {p.name for p in config.plans}:
+        raise SetupError(f"{path.name}: primary_plan {config.primary_plan!r} is not one of its plans")
+
+    row = s.get(Scheme, config.scheme_id)
+    created = row is None
+    if row is None:
+        row = Scheme(id=config.scheme_id)
+        s.add(row)
+    elif row.rule_pack != pack and not replace_rules:
+        started = s.scalar(
+            select(Cohort.id).where(Cohort.scheme_id == config.scheme_id, Cohort.status != "draft").limit(1)
+        )
+        if started is not None:
+            raise SetupError(
+                "this scheme has a running or finished programme; changing its limits mid-way needs --replace-rules"
+            )
+    row.name = config.name
+    row.category = config.category
+    row.benchmark = config.benchmark
+    row.config = m
+    row.rule_pack = pack
+    s.flush()
+    return config.scheme_id, created
+
+
+def load_real_fund_holdings(s: Session, scheme_id: str, as_of: date, path: Path, aum: Decimal | None = None) -> int:
+    """Load the real scheme's portfolio disclosure for one date (CSV: instrument_id,quantity,market_value).
+
+    Replaces any disclosure already loaded for that date. Weights are market value over ``aum`` when
+    given (the disclosed net assets, so cash and receivables count), otherwise over the sum of the
+    rows. Every instrument must already be in the instrument master.
+    """
+    from sqlalchemy import delete
+
+    from shadowpf.db.models import RealFundHoldingRow, Scheme
+
+    if s.get(Scheme, scheme_id) is None:
+        raise SetupError(f"unknown scheme {scheme_id!r}; load it with load-scheme first")
+    with path.open(newline="", encoding="utf-8-sig") as f:
+        rows = list(csv.DictReader(f))
+    if not rows:
+        raise SetupError(f"{path.name} has no rows")
+    parsed: dict[str, tuple[Decimal, Decimal]] = {}
+    for n, r in enumerate(rows, start=2):
+        iid = (r.get("instrument_id") or "").strip()
+        try:
+            qty, mv = Decimal(r["quantity"].strip()), Decimal(r["market_value"].strip())
+        except (KeyError, AttributeError, ArithmeticError):
+            raise SetupError(f"{path.name} line {n}: needs instrument_id, quantity and market_value") from None
+        if not iid or qty <= 0 or mv < 0:
+            raise SetupError(f"{path.name} line {n}: instrument, a positive quantity and a market value are required")
+        if iid in parsed:
+            raise SetupError(f"{path.name} line {n}: {iid} appears twice")
+        parsed[iid] = (qty, mv)
+    known = set(s.scalars(select(InstrumentRow.id).where(InstrumentRow.id.in_(parsed))))
+    missing = sorted(set(parsed) - known)
+    if missing:
+        shown = ", ".join(missing[:10]) + (" ..." if len(missing) > 10 else "")
+        raise SetupError(f"{len(missing)} instruments are not in the instrument master: {shown}")
+    base = aum if aum is not None else sum((mv for _, mv in parsed.values()), Decimal(0))
+    if base <= 0:
+        raise SetupError("total market value must be positive")
+    s.execute(
+        delete(RealFundHoldingRow).where(RealFundHoldingRow.scheme_id == scheme_id, RealFundHoldingRow.as_of == as_of)
+    )
+    for iid, (qty, mv) in parsed.items():
+        s.add(
+            RealFundHoldingRow(
+                scheme_id=scheme_id,
+                as_of=as_of,
+                instrument_id=iid,
+                quantity=qty,
+                market_value=mv,
+                weight=(mv / base).quantize(Decimal("0.00000001")),
+            )
+        )
+    s.flush()
+    return len(parsed)

@@ -79,28 +79,7 @@ class FilesAdapter:
             day.prices[r["instrument_id"]] = Bar(
                 close=close, volume=_d(r.get("volume")) or Decimal(0), vwap=_d(r.get("vwap"))
             )
-        day.indices = {k: v for (k, d), v in self._series("indices.csv", "index", "level").items() if d == on}
-        day.fx = {k: v for (k, d), v in self._series("fx.csv", "currency", "rate").items() if d == on}
-        ca_path = self.root / "corporate_actions.csv"
-        if ca_path.exists():
-            for r in _read(ca_path):
-                ex = date.fromisoformat(r["ex_date"])
-                if ex != on:
-                    continue
-                value = _d(r["value"])
-                if value is None:
-                    raise ValueError(f"corporate action without value: {r}")
-                day.corporate_actions.append(
-                    CorporateAction(
-                        r["instrument_id"],
-                        CorporateActionType(r["kind"]),
-                        ex,
-                        value,
-                        date.fromisoformat(r["pay_date"]) if r.get("pay_date") else None,
-                        r.get("note", ""),
-                    )
-                )
-        return day
+        return self.supplement(day)
 
     def fetch_real_fund(self, scheme_id: str, on: date) -> RealFundData:
         path = self.root / "real_fund.csv"
@@ -124,3 +103,41 @@ class FilesAdapter:
                 plan_share_of_flows=shares,
             )
         raise DataNotAvailable(f"real_fund.csv has no row for {scheme_id} on {on}")
+
+    def supplement(self, day: DayData) -> DayData:
+        """Add what this folder holds for ``day.on`` to a day fetched from any source.
+
+        Exchange files carry no total-return index levels, TREPS rates, FX rates, vendor valuations
+        of bonds and money market instruments, or (in a usable form) corporate actions, so an AMC
+        drops those here and they are merged into whatever the primary adapter fetched. Index and
+        FX levels here win over the primary source; prices here fill only instruments it lacks.
+        """
+        on = day.on
+        path = self.root / "prices" / f"{on.isoformat()}.csv"
+        if day.source != SOURCE and path.exists():
+            for r in _read(path):
+                iid, close = r.get("instrument_id", ""), _d(r.get("close"))
+                if iid and close is not None and close > 0 and iid not in day.prices:
+                    day.prices[iid] = Bar(close=close, volume=_d(r.get("volume")) or Decimal(0), vwap=_d(r.get("vwap")))
+        day.indices |= {k: v for (k, d), v in self._series("indices.csv", "index", "level").items() if d == on}
+        day.fx |= {k: v for (k, d), v in self._series("fx.csv", "currency", "rate").items() if d == on}
+        ca_path = self.root / "corporate_actions.csv"
+        if ca_path.exists():
+            for r in _read(ca_path):
+                ex = date.fromisoformat(r["ex_date"])
+                if ex != on:
+                    continue
+                value = _d(r["value"])
+                if value is None:
+                    raise ValueError(f"corporate action without value: {r}")
+                day.corporate_actions.append(
+                    CorporateAction(
+                        r["instrument_id"],
+                        CorporateActionType(r["kind"]),
+                        ex,
+                        value,
+                        date.fromisoformat(r["pay_date"]) if r.get("pay_date") else None,
+                        r.get("note", ""),
+                    )
+                )
+        return day

@@ -1,0 +1,39 @@
+# A scheme definition for `shadowpf load-scheme`. Values are examples: use your scheme's own.
+id: example-flexi-cap            # your short id; used in real_fund.csv and on the command line
+name: Example Flexi Cap Fund
+category: flexi_cap
+benchmark: NIFTY500_TRI          # an index id present in indices.csv (total return index)
+rule_pack: flexi_cap             # a pack shipped in src/shadowpf/rulepacks, or a path to your own YAML
+primary_plan: direct             # the plan whose NAV the screens lead with
+
+plans:                           # every plan shares one pool of assets; NAVs differ only by TER
+  - name: direct
+    ter: "0.0062"                # total expense ratio as a fraction, charged daily
+  - name: regular
+    ter: "0.0145"
+
+amfi_codes:                      # optional: AMFI scheme codes per plan, used for NAVs when
+  direct: "000000"               # real_fund.csv has no row for the day
+  regular: "000001"
+
+flows:
+  mode: percent_of_aum           # flows mirror the real fund as a share of its AUM
+  exit_load_rate: "0.01"
+  redemption_settlement_days: 2
+  plan_share:                    # split of flows across plans when real_fund.csv gives none
+    direct: "0.55"
+    regular: "0.45"
+
+execution:
+  participation: "0.20"          # at most 20% of a day's volume per instrument
+  impact_eta: 0.5                # square-root market impact coefficient
+  max_impact: 0.05
+
+liquidity:
+  participation: "0.20"          # stress test sells at 20% of 3-month average volume
+  futures_margin: "0.12"
+
+treps_default_rate: "0.065"      # used when indices.csv has no TREPS_RATE for the day
+
+amc:
+  overseas_headroom_inr: "6000000000"   # your remaining SEBI overseas limit, in rupees

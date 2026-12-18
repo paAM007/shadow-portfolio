@@ -356,3 +356,33 @@ def test_adapter_is_chosen_by_configuration_only(tmp_path) -> None:
     assert get_adapter(Settings(market_data_adapter="nse_eod")).name == "nse_eod"
     with pytest.raises(ValueError, match="unknown market data adapter"):
         get_adapter(Settings(market_data_adapter="no-such-vendor"))
+
+
+def test_files_folder_supplements_another_source(tmp_path) -> None:
+    from datetime import date
+    from decimal import Decimal
+
+    from shadowpf.adapters.base import DayData
+    from shadowpf.adapters.files import FilesAdapter
+    from shadowpf.domain.market import Bar
+
+    on = date(2026, 12, 18)
+    (tmp_path / "prices").mkdir()
+    (tmp_path / "prices" / f"{on}.csv").write_text(
+        "instrument_id,close,volume\nINE000A01001,999,1\nIN0020240019,101.25,0\n"
+    )
+    (tmp_path / "indices.csv").write_text(f"index,date,level\nNIFTY500_TRI,{on},36000.5\nNIFTY500,{on},1\n")
+    (tmp_path / "fx.csv").write_text(f"currency,date,rate\nUSD,{on},84.10\n")
+    (tmp_path / "corporate_actions.csv").write_text(f"instrument_id,kind,ex_date,value\nINE000A01001,dividend,{on},5\n")
+    exchange = DayData(
+        on=on,
+        source="nse_eod",
+        prices={"INE000A01001": Bar(close=Decimal("450"), volume=Decimal(1000))},
+        indices={"NIFTY500": Decimal("23000")},
+    )
+    day = FilesAdapter(tmp_path).supplement(exchange)
+    assert day.prices["INE000A01001"].close == Decimal("450")  # the exchange's own price is kept
+    assert day.prices["IN0020240019"].close == Decimal("101.25")  # a vendor valuation fills the gap
+    assert day.indices == {"NIFTY500": Decimal("1"), "NIFTY500_TRI": Decimal("36000.5")}
+    assert day.fx == {"USD": Decimal("84.10")}
+    assert [a.instrument_id for a in day.corporate_actions] == ["INE000A01001"]

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import uuid
 from dataclasses import fields
 from datetime import date
@@ -43,6 +44,18 @@ def instrument_from_dict(d: dict[str, Any]) -> Instrument:
         v = d.get(k)
         return date.fromisoformat(v) if v else None
 
+    def flag(k: str, default: bool) -> bool:
+        v = d.get(k)
+        if v is None or v == "":
+            return default
+        if isinstance(v, str):
+            return v.strip().lower() in {"1", "true", "yes", "y"}
+        return bool(v)
+
+    raw_indices = d.get("indices") or []
+    # CSV files list index memberships separated by "|" or ";"; JSON gives a list.
+    indices = [x.strip() for x in re.split(r"[|;]", raw_indices)] if isinstance(raw_indices, str) else raw_indices
+
     return Instrument(
         id=d["id"],
         symbol=d["symbol"],
@@ -55,7 +68,7 @@ def instrument_from_dict(d: dict[str, Any]) -> Instrument:
         issuer=d.get("issuer"),
         group=d.get("group"),
         rating=d.get("rating"),
-        listed=bool(d.get("listed", True)),
+        listed=flag("listed", True),
         face_value=dec("face_value") or Decimal(100),
         coupon_rate=dec("coupon_rate"),
         coupon_frequency=int(d.get("coupon_frequency", 2)),
@@ -67,5 +80,5 @@ def instrument_from_dict(d: dict[str, Any]) -> Instrument:
         expiry=dt("expiry"),
         strike=dec("strike"),
         option_type=OptionType(d["option_type"]) if d.get("option_type") else None,
-        indices=frozenset(d.get("indices", [])),
+        indices=frozenset(x for x in indices if x),
     )

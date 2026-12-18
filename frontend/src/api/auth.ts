@@ -58,7 +58,9 @@ export async function devSignIn(subject: string): Promise<void> {
 }
 
 export async function oidcSignIn(): Promise<void> {
-  await manager?.signinRedirect({ state: window.location.pathname });
+  // Come back to where the user was going, never to the sign-in page itself.
+  const here = window.location.pathname;
+  await manager?.signinRedirect({ state: here.startsWith("/signin") || here.startsWith("/auth/") ? "/" : here });
 }
 
 export async function completeOidcSignIn(): Promise<string> {

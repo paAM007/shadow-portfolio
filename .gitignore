@@ -26,3 +26,7 @@ frontend/dist/
 # Data
 /data/
 *.sqlite
+
+# Deployment data folder: keep only its README
+/deploy/data/*
+!/deploy/data/README.md

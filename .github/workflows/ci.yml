@@ -1,0 +1,86 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend (lint, types, tests)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      SHADOWPF_TEST_OWNER_URL: postgresql+psycopg://shadowpf_owner:owner@localhost:5432/shadowpf_test
+      SHADOWPF_TEST_APP_URL: postgresql+psycopg://shadowpf_app:app@localhost:5432/shadowpf_test
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - name: Create database roles
+        run: |
+          psql -v ON_ERROR_STOP=1 -c "CREATE ROLE shadowpf_owner LOGIN PASSWORD 'owner'" \
+               -c "CREATE ROLE shadowpf_app LOGIN PASSWORD 'app' NOBYPASSRLS" \
+               -c "CREATE DATABASE shadowpf_test OWNER shadowpf_owner"
+          psql -v ON_ERROR_STOP=1 -d shadowpf_test -c "ALTER SCHEMA public OWNER TO shadowpf_owner"
+      - run: uv sync --locked
+      - run: uv run ruff check src tests
+      - run: uv run ruff format --check src tests
+      - run: uv run mypy src
+      - run: uv run pytest --cov=shadowpf --cov-report=term-missing:skip-covered
+
+  frontend:
+    name: Web app (types, tests, build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+      - run: npm run build
+
+  images:
+    name: Container images build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t shadowpf-api:ci backend
+      - run: docker build -t shadowpf-web:ci frontend
+      - name: Compose file is valid
+        working-directory: deploy
+        run: |
+          cp .env.example .env
+          sed -i 's/^POSTGRES_PASSWORD=$/POSTGRES_PASSWORD=x/; s/^SHADOWPF_OWNER_PASSWORD=$/SHADOWPF_OWNER_PASSWORD=x/; s/^SHADOWPF_APP_PASSWORD=$/SHADOWPF_APP_PASSWORD=x/' .env
+          docker compose --profile demo --profile sso config -q

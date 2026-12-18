@@ -1,0 +1,44 @@
+{
+  "realm": "shadowpf",
+  "displayName": "Shadow Portfolio",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "bruteForceProtected": true,
+  "accessTokenLifespan": 900,
+  "ssoSessionIdleTimeout": 3600,
+  "passwordPolicy": "length(12) and notUsername",
+  "roles": {
+    "realm": [
+      { "name": "participant", "description": "Runs a shadow portfolio" },
+      { "name": "admin", "description": "Programme admin: users, cohorts, participants" },
+      { "name": "reviewer", "description": "Leadership: compares portfolios" },
+      { "name": "compliance", "description": "Sees everything, read only; audit trail" },
+      { "name": "operator", "description": "Platform operator: data loads and audit verification" }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "shadowpf-web",
+      "name": "Shadow Portfolio web app",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": ["http://localhost:8080/auth/callback"],
+      "webOrigins": ["http://localhost:8080"],
+      "attributes": { "pkce.code.challenge.method": "S256", "post.logout.redirect.uris": "http://localhost:8080/*" },
+      "protocolMappers": [
+        {
+          "name": "audience shadowpf-api",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": { "included.custom.audience": "shadowpf-api", "access.token.claim": "true", "id.token.claim": "false" }
+        }
+      ]
+    }
+  ]
+}

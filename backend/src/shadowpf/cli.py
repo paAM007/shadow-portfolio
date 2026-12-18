@@ -3,6 +3,11 @@
 shadowpf migrate                       create or upgrade the database schema
 shadowpf seed-demo [--end 2026-12-18]  load the fictional demo programme (wipes the database)
 shadowpf create-admin --subject S --name N
+shadowpf load-scheme scheme.yaml       create or update a scheme and pin its rule pack
+shadowpf load-instruments master.csv   load or update the instrument master
+shadowpf load-holdings SCHEME DATE f.csv
+                                       load the real fund's portfolio disclosure
+shadowpf load-market [--date D]        fetch and store a day's prices, indices and NAVs
 shadowpf run-days [--cohort ID] [--until DATE]
                                        process every pending trading day, in order
 shadowpf verify                        re-verify the audit log and every decision journal
@@ -123,6 +128,53 @@ def cmd_load_instruments(a: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_load_scheme(a: argparse.Namespace) -> int:
+    from shadowpf.db.session import owner_session
+    from shadowpf.services.audit_log import audit
+    from shadowpf.services.ingest import SetupError, load_scheme
+
+    try:
+        with owner_session() as s:
+            sid, created = load_scheme(s, Path(a.file), replace_rules=a.replace_rules)
+            audit(
+                s,
+                "cli",
+                "scheme.loaded",
+                "scheme",
+                sid,
+                {"file": Path(a.file).name, "created": created, "replace_rules": a.replace_rules},
+            )
+    except SetupError as exc:
+        raise SystemExit(f"error: {exc}") from None
+    log.info("%s scheme %s", "created" if created else "updated", sid)
+    return 0
+
+
+def cmd_load_holdings(a: argparse.Namespace) -> int:
+    from decimal import Decimal
+
+    from shadowpf.db.session import owner_session
+    from shadowpf.services.audit_log import audit
+    from shadowpf.services.ingest import SetupError, load_real_fund_holdings
+
+    aum = Decimal(a.aum) if a.aum else None
+    try:
+        with owner_session() as s:
+            n = load_real_fund_holdings(s, a.scheme, a.as_of, Path(a.file), aum)
+            audit(
+                s,
+                "cli",
+                "holdings.loaded",
+                "scheme",
+                a.scheme,
+                {"as_of": a.as_of.isoformat(), "file": Path(a.file).name, "rows": n},
+            )
+    except SetupError as exc:
+        raise SystemExit(f"error: {exc}") from None
+    log.info("loaded %d holdings for %s as of %s", n, a.scheme, a.as_of)
+    return 0
+
+
 def cmd_extend_calendar(a: argparse.Namespace) -> int:
     from datetime import timedelta
 
@@ -180,6 +232,8 @@ def cmd_load_market(a: argparse.Namespace) -> int:
             continue
         try:
             day = adapter.fetch_day(d)
+            if not isinstance(adapter, FilesAdapter):
+                day = files.supplement(day)  # TRI levels, FX, vendor valuations, corporate actions
         except DataNotAvailable as exc:
             log.warning("%s: no market data (%s); if it was a market holiday run: shadowpf mark-holiday %s", d, exc, d)
             d += timedelta(days=1)
@@ -312,6 +366,16 @@ def main(argv: list[str] | None = None) -> int:
     sp = sub.add_parser("load-instruments", help="load or update the instrument master")
     sp.add_argument("file")
     sp.set_defaults(fn=cmd_load_instruments)
+    sp = sub.add_parser("load-scheme", help="create or update a scheme from its YAML file")
+    sp.add_argument("file")
+    sp.add_argument("--replace-rules", action="store_true", help="allow new limits for a scheme already in use")
+    sp.set_defaults(fn=cmd_load_scheme)
+    sp = sub.add_parser("load-holdings", help="load the real scheme's portfolio disclosure for a date")
+    sp.add_argument("scheme")
+    sp.add_argument("as_of", type=date.fromisoformat)
+    sp.add_argument("file", help="CSV with instrument_id,quantity,market_value")
+    sp.add_argument("--aum", help="disclosed net assets in rupees, to weight against (default: sum of rows)")
+    sp.set_defaults(fn=cmd_load_holdings)
     sp = sub.add_parser("extend-calendar", help="add expected trading days")
     sp.add_argument("--until", type=date.fromisoformat, required=True)
     sp.add_argument("--holidays", help="text file, one ISO date per line (# comments allowed)")

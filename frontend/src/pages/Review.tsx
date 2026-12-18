@@ -118,7 +118,7 @@ function AttributionPanel({ a, label }: { a: Attribution; label: string }) {
     ["Timing and flows within periods", other],
   ];
   const stepMax = Math.max(1e-6, ...steps.map(([, v]) => Math.abs(v)));
-  const buckets = Object.entries(a.by_bucket).filter(([, v]) => Math.abs(v.allocation) + Math.abs(v.selection) > 1e-6);
+  const buckets = Object.entries(a.by_bucket).filter(([, v]) => Math.abs(v.allocation + v.selection) >= 5e-5);
   return (
     <>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(3,minmax(0,1fr))", gap: 12, margin: "14px 0 6px" }}>

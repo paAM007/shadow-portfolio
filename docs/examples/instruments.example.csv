@@ -1,0 +1,4 @@
+id,symbol,name,asset_class,sector,industry,market_cap,issuer,group,rating,lot_size,face_value,coupon_rate,coupon_frequency,day_count,maturity,indices
+INE000A01001,ABCLTD,Abc Ltd,equity,Financials,Private Sector Bank,large,Abc Ltd,Abc Group,,1,,,,,,NIFTY50|NIFTY500
+INE000B01002,XYZPHARMA,Xyz Pharma Ltd,equity,Health Care,Pharmaceuticals,mid,Xyz Pharma Ltd,,,1,,,,,,NIFTY500
+IN0020240019,GS2034,7.10% GS 2034,gsec,,,,Government of India,,SOV,1,100,0.071,2,30/360,2034-04-08,

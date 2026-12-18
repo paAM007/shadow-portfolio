@@ -69,7 +69,7 @@ export function App() {
   return (
     <Routes>
       <Route path="/auth/callback" element={<Callback />} />
-      <Route path="/signin" element={<SignIn cfg={cfg} />} />
+      <Route path="/signin" element={signedIn && cfg.auth_mode === "oidc" ? <Navigate to="/" replace /> : <SignIn cfg={cfg} />} />
       {signedIn ? (
         <Route element={<Shell cfg={cfg} />}>
           <Route index element={<Home />} />
