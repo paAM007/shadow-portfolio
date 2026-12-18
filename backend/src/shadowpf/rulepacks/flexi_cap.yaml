@@ -1,0 +1,199 @@
+# SEBI and house limits for an open-ended Flexi Cap scheme.
+#
+# Every limit here is checked before each order and after each day's close.
+#   severity: hard  -> an order that creates or worsens a breach is rejected
+#   severity: soft  -> an order that creates or worsens a breach needs a written override
+# Limits are fractions of net assets unless the rule says otherwise.
+#
+# Sources (verify against the latest master circular before a live programme; rule packs
+# should be reviewed by the AMC's compliance team):
+#   - SEBI (Mutual Funds) Regulations, 2026, in force from 1 April 2026 (investment restrictions)
+#   - SEBI circular on categorisation and rationalisation of schemes, 26 February 2026
+#   - SEBI Master Circular for Mutual Funds (derivatives, debt issuer limits, covered calls)
+#   - SEBI (Mutual Funds) (Second Amendment) Regulations, 2025: REITs treated as equity from
+#     1 January 2026; InvITs remain hybrid with 5% per issuer and 10% per scheme limits
+#
+# House rules are examples an AMC would typically set; edit them freely.
+
+id: sebi-flexi-cap
+name: SEBI Flexi Cap
+version: "2026.12"
+rules:
+  - id: equity-min
+    type: asset_class_share
+    name: Equity and equity-related
+    asset_classes: [equity, overseas_equity, reit]
+    basis: gross
+    direction: min
+    limit: 0.65
+    source: SEBI
+    citation: "Flexi Cap: minimum 65% of total assets in equity and equity-related instruments (categorisation circular, 26 Feb 2026)"
+    cure_days: 30
+
+  - id: single-company
+    type: single_issuer
+    name: Largest single company
+    asset_classes: [equity, overseas_equity, reit]
+    direction: max
+    limit: 0.10
+    source: SEBI
+    citation: "No scheme may invest more than 10% of its NAV in equity shares or equity-related instruments of any one company"
+
+  - id: sector-house
+    type: sector
+    name: Largest equity sector
+    asset_classes: [equity]
+    direction: max
+    limit: 0.25
+    severity: soft
+    source: House
+    citation: "House rule: concentration guard for a diversified scheme"
+
+  - id: gross-exposure
+    type: gross_exposure
+    name: Gross exposure incl. derivatives
+    direction: max
+    limit: 1.00
+    source: SEBI
+    citation: "Cumulative gross exposure through equity, debt and derivatives must not exceed 100% of net assets; cash equivalents and hedges are excluded"
+
+  - id: hedge-cover
+    type: hedge_cover
+    name: Hedges covered by holdings
+    direction: max
+    limit: 1.00
+    source: SEBI
+    citation: "Hedging positions may not exceed the existing position being hedged"
+    warn_band: 0.0
+
+  - id: covered-call-total
+    type: covered_call_total
+    name: Covered calls, total notional
+    direction: max
+    limit: 0.15
+    source: SEBI
+    citation: "Total notional of calls written (strike plus premium) must not exceed 15% of the equity portfolio"
+    cure_days: 7
+
+  - id: covered-call-stock
+    type: covered_call_per_stock
+    name: Covered calls, per stock
+    direction: max
+    limit: 0.30
+    source: SEBI
+    citation: "Calls may be written on at most 30% of the unencumbered shares of a company held by the scheme"
+    cure_days: 7
+
+  - id: liquid-min
+    type: liquid_assets
+    name: Liquid assets
+    direction: min
+    limit: 0.03
+    severity: soft
+    source: House
+    citation: "House rule: keep cash and money market of at least 3% to meet redemptions"
+
+  - id: sellable-5d
+    type: sellable_within
+    name: Sellable within 5 days
+    days: 5
+    direction: min
+    limit: 0.80
+    severity: soft
+    source: House
+    citation: "House rule: at 20% of 3-month average volume, at least 80% of the scheme can be sold in 5 sessions"
+
+  - id: overseas-headroom
+    type: overseas_headroom
+    name: Overseas headroom used
+    direction: max
+    limit: 1.00
+    source: SEBI
+    citation: "Overseas investment is capped industry-wide and per AMC; the AMC allots headroom to each scheme"
+
+  - id: debt-issuer-aaa
+    type: debt_issuer_by_rating
+    name: Single debt issuer, AAA
+    rating_band: AAA
+    direction: max
+    limit: 0.10
+    source: SEBI
+    citation: "Single issuer debt limit: 10% of NAV for AAA (extendable to 12% with trustee approval)"
+
+  - id: debt-issuer-aa
+    type: debt_issuer_by_rating
+    name: Single debt issuer, AA
+    rating_band: AA
+    direction: max
+    limit: 0.08
+    source: SEBI
+    citation: "Single issuer debt limit: 8% of NAV for AA (extendable to 10% with trustee approval)"
+
+  - id: debt-issuer-a
+    type: debt_issuer_by_rating
+    name: Single debt issuer, A and below
+    rating_band: A_AND_BELOW
+    direction: max
+    limit: 0.06
+    source: SEBI
+    citation: "Single issuer debt limit: 6% of NAV for A and below (extendable to 8% with trustee approval)"
+
+  - id: debt-group
+    type: debt_group
+    name: Debt exposure to one group
+    direction: max
+    limit: 0.10
+    source: SEBI
+    citation: "Group-level limit for debt and money market instruments: 10% of net assets (15% with trustee approval)"
+
+  - id: debt-sector
+    type: debt_sector
+    name: Debt exposure to one sector
+    direction: max
+    limit: 0.20
+    source: SEBI
+    citation: "Sector limit for debt and money market instruments: 20% of net assets"
+
+  - id: unrated-debt
+    type: unrated_debt
+    name: Unrated debt
+    direction: max
+    limit: 0.05
+    source: SEBI
+    citation: "Unrated debt instruments (other than government securities, money market and derivatives): at most 5% of net assets"
+
+  - id: invit-total
+    type: issuer_class_total
+    name: InvITs, total
+    asset_classes: [invit]
+    direction: max
+    limit: 0.10
+    source: SEBI
+    citation: "InvITs: at most 10% of NAV of a scheme"
+
+  - id: invit-issuer
+    type: single_issuer
+    name: InvITs, single issuer
+    asset_classes: [invit]
+    direction: max
+    limit: 0.05
+    source: SEBI
+    citation: "InvITs: at most 5% of NAV of a scheme in units of a single issuer"
+
+  - id: reit-issuer-house
+    type: single_issuer
+    name: REITs, single issuer
+    asset_classes: [reit]
+    direction: max
+    limit: 0.05
+    severity: soft
+    source: House
+    citation: "House rule: REITs count as equity from 1 Jan 2026; keep any one REIT under 5% of NAV"
+
+  - id: ownership
+    type: ownership
+    name: AMC-wide ownership of a company
+    direction: max
+    limit: 0.10
+    source: SEBI
+    citation: "All schemes of a mutual fund together may not own more than 10% of a company's paid-up capital carrying voting rights"
