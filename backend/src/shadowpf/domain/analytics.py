@@ -175,5 +175,6 @@ def turnover_ratio(purchases: float, sales: float, average_net_assets: float, da
 
 
 def rebase(levels: FloatArray, at: int = 0) -> FloatArray:
-    levels = np.asarray(levels, dtype=np.float64)
-    return (levels / levels[at] - 1.0) * 100.0
+    arr: FloatArray = np.asarray(levels, dtype=np.float64)
+    out: FloatArray = (arr / arr[at] - 1.0) * 100.0
+    return out

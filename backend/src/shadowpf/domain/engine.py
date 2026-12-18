@@ -79,6 +79,11 @@ class SchemeConfig:
     treps_default_rate: Decimal = D("0.065")
     amc: Mapping[str, Any] = field(default_factory=dict)
     primary_plan: str = "direct"
+    #: Treasury sweep: idle bank cash above what tomorrow's settlements need is lent in TREPS overnight
+    #: (and pulled back when needed), as a fund's dealing desk does. Not an investment decision, so no journal.
+    cash_sweep: bool = True
+    cash_buffer: Decimal = D("0.0025")  # share of net assets kept at the bank
+    treps_id: str = "TREPS"
 
     def plan(self, name: str) -> PlanConfig:
         for p in self.plans:
@@ -260,6 +265,8 @@ def run_day(
                 "Unit subscriptions and redemptions",
             )
         )
+    if config.cash_sweep and config.treps_id in market.instruments:
+        events += _sweep(config, s, market, on)
     val = value_portfolio(s, market, on)
     _reconcile_plans(s, val)
 
@@ -277,6 +284,31 @@ def run_day(
         expense_accrued=expense_total,
         order_updates=updated,
     )
+
+
+def _sweep(config: SchemeConfig, s: PortfolioState, market: MarketData, on: date) -> list[LedgerEvent]:
+    nxt = market.next_trading_day(on)
+    due_soon = -sum((x.amount for x in s.settlements if x.due <= nxt and x.amount < 0), ZERO)
+    target = due_soon + s.plan_net_assets * config.cash_buffer
+    excess = rupees(s.cash - target)
+    pos = s.positions.get(config.treps_id)
+    if excess > 0:
+        if pos is None:
+            pos = Position(instrument_id=config.treps_id, quantity=ZERO, cost=ZERO, opened=on)
+            s.positions[config.treps_id] = pos
+        pos.quantity += excess
+        pos.cost += excess
+        s.cash -= excess
+        return [LedgerEvent(on, "treps_sweep", config.treps_id, excess, "Idle cash lent in TREPS")]
+    if excess < 0 and pos is not None and pos.quantity > 0:
+        pull = min(-excess, pos.quantity)
+        pos.quantity -= pull
+        pos.cost -= pull
+        s.cash += pull
+        if pos.quantity == ZERO:
+            del s.positions[config.treps_id]
+        return [LedgerEvent(on, "treps_sweep", config.treps_id, -pull, "TREPS withdrawn for settlements")]
+    return []
 
 
 def _reconcile_plans(s: PortfolioState, val: Valuation) -> None:
@@ -432,7 +464,12 @@ def check_order(
 
     # No borrowing to buy securities: cash after all known settlements must stay positive.
     if order.side is Side.BUY and not inst.is_derivative:
-        future_cash = after_state.cash + sum((x.amount for x in after_state.settlements), ZERO)
+        # TREPS is lent overnight and comes back the next morning, so it counts as available cash.
+        future_cash = (
+            after_state.cash
+            + after_state.quantity(config.treps_id)
+            + sum((x.amount for x in after_state.settlements), ZERO)
+        )
         if future_cash < ZERO:
             problems.append(
                 f"Not enough cash: this order would leave the scheme ₹{rupees(-future_cash):,} short after "

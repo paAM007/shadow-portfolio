@@ -1,4 +1,3 @@
-
 import pytest
 from conftest import START
 
@@ -175,6 +174,24 @@ def test_order_that_reduces_a_breach_is_allowed(config, state, market):
     assert not sc.blocks  # it improves the breach
 
 
+def test_passive_breach_does_not_block_unrelated_trades(config, state, market):
+    s = state.copy()
+    s.positions[ALPHA].quantity *= 2  # ~12%: an existing (passive) breach
+    s.cash -= s.positions[ALPHA].cost
+    # Buying another stock with cash only moves net assets by its costs: not a worsening of ALPHA's breach.
+    other = Order(id="O7b", instrument_id=DELTA, side=Side.BUY, trade_date=START, amount=D(1) * CRORE)
+    chk = check_order(config, s, market, other, START)
+    sc = next(c for c in chk.checks if c.after.rule.id == "single-company")
+    assert sc.after.status is Status.BREACH and not sc.blocks
+    # Selling another stock to meet redemptions is fine too.
+    sell = Order(id="O7c", instrument_id=DELTA, side=Side.SELL, trade_date=START, quantity=D(1000))
+    assert not check_order(config, s, market, sell, START).blocked
+    # Adding to the breached issuer, however small, is blocked.
+    add = Order(id="O7d", instrument_id=ALPHA, side=Side.BUY, trade_date=START, amount=D(100_000))
+    chk = check_order(config, s, market, add, START)
+    assert next(c for c in chk.checks if c.after.rule.id == "single-company").blocks
+
+
 def test_not_enough_cash_is_rejected(config, state, market):
     o = Order(id="O8", instrument_id="IN0020230085", side=Side.BUY, trade_date=START, amount=D(40) * CRORE)
     chk = check_order(config, state, market, o, START)
@@ -324,3 +341,26 @@ def test_plan_net_assets_always_reconcile_to_pool(config, state, market):
         for p in r.state.plans.values():
             assert p.units > 0
         s = r.state
+
+
+def test_cash_sweep_keeps_buffer_and_lends_rest_in_treps(config, state, market):
+    from dataclasses import replace
+
+    cfg = replace(config, cash_sweep=True)
+    d1 = market.next_trading_day(START)
+    o = Order(id="S1", instrument_id=ALPHA, side=Side.BUY, trade_date=d1, quantity=D(1000))
+    rs = run(cfg, market, state, 3, orders=[o])
+    r0 = rs[0]
+    payable_tomorrow = -sum(x.amount for x in r0.state.settlements if x.amount < 0)
+    assert r0.state.cash == pytest.approx(payable_tomorrow + r0.state.plan_net_assets * D("0.0025"), abs=D(1))
+    assert r0.state.positions["TREPS"].quantity > D(20) * CRORE
+    # after settlement the bank balance is back to the buffer and the NAV is unaffected by the sweep
+    assert rs[1].state.cash == pytest.approx(rs[1].state.plan_net_assets * D("0.0025"), abs=D(1))
+    plain = run(
+        config,
+        market,
+        state,
+        1,
+        orders=[Order(id="S1", instrument_id=ALPHA, side=Side.BUY, trade_date=d1, quantity=D(1000))],
+    )[0]
+    assert plain.navs == r0.navs

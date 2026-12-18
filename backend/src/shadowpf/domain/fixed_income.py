@@ -167,3 +167,30 @@ def yield_and_duration(inst: Instrument, clean_price: Decimal, on: date) -> Yiel
     pv = price_at(y)
     mac = sum(t / freq * cf / (1 + y / freq) ** t for t, cf in flows) / pv
     return YieldRisk(ytm=y, macaulay_duration=mac, modified_duration=mac / (1 + y / freq))
+
+
+def price_from_yield(inst: Instrument, ytm: float, on: date) -> Decimal:
+    """Clean price per 100 face for a yield (inverse of ``yield_and_duration``), rounded to 4 decimals."""
+    if inst.maturity is None or on >= inst.maturity:
+        return HUNDRED
+    if inst.asset_class in DISCOUNTED:
+        days = (inst.maturity - on).days
+        return Decimal(f"{100 / (1 + ytm * days / 365):.4f}")
+    freq = inst.coupon_frequency
+    prev, nxt = previous_and_next_coupon(inst, on)
+    if nxt is None:
+        return HUNDRED
+    if inst.day_count is DayCount.THIRTY_360:
+        w = days_30_360(on, nxt) / max(1, days_30_360(prev, nxt))
+    else:
+        w = (nxt - on).days / max(1, (nxt - prev).days)
+    dirty = 0.0
+    k = 0
+    for cd in coupon_dates(inst):
+        if cd <= on:
+            continue
+        cf = float(coupon_amount(inst, HUNDRED, cd)) + (100.0 if cd == inst.maturity else 0.0)
+        dirty += cf / (1 + ytm / freq) ** (k + w)
+        k += 1
+    clean = dirty - float(accrued_interest(inst, HUNDRED, on))
+    return Decimal(f"{clean:.4f}")

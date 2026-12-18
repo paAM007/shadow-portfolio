@@ -1,0 +1,65 @@
+"""Runtime settings, read from environment variables (prefix ``SHADOWPF_``).
+
+Secrets are never read from files committed to the repository. In production they come from the
+environment, which the AMC fills from its vault or Kubernetes secrets.
+"""
+
+from __future__ import annotations
+
+from enum import StrEnum
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic import Field, SecretStr, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Environment(StrEnum):
+    DEVELOPMENT = "development"
+    TEST = "test"
+    PRODUCTION = "production"
+
+
+class AuthMode(StrEnum):
+    OIDC = "oidc"
+    DEV = "dev"  # local demo sign-in with built-in users; refused in production
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="SHADOWPF_", env_file=None, extra="ignore")
+
+    environment: Environment = Environment.DEVELOPMENT
+    # The application connects as a non-owner role so PostgreSQL row-level security applies.
+    database_url: SecretStr = SecretStr("postgresql+psycopg://shadowpf_app:app@localhost:5432/shadowpf")
+    # Migrations and the daily batch connect as the schema owner.
+    database_owner_url: SecretStr = SecretStr("postgresql+psycopg://shadowpf_owner:owner@localhost:5432/shadowpf")
+
+    auth_mode: AuthMode = AuthMode.OIDC
+    oidc_issuer: str = "http://localhost:8080/realms/shadowpf"
+    oidc_audience: str = "shadowpf-api"
+    oidc_jwks_url: str | None = None  # defaults to the issuer's discovery document
+    oidc_roles_claim: str = "realm_access.roles"  # dotted path in the access token
+    dev_secret: SecretStr = SecretStr("")  # HMAC key for dev tokens; must be set when auth_mode=dev
+
+    cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:5173"])
+    data_dir: Path = Path("./data")
+    market_data_adapter: str = "files"  # files | nse_eod | <vendor plug-in name>
+    market_data_options: dict[str, str] = Field(default_factory=dict)
+    risk_free_rate: float = 0.065
+    session_max_age_minutes: int = 60
+
+    @model_validator(mode="after")
+    def _safe_defaults(self) -> Settings:
+        if self.environment is Environment.PRODUCTION:
+            if self.auth_mode is AuthMode.DEV:
+                raise ValueError("SHADOWPF_AUTH_MODE=dev is not allowed in production; configure OIDC.")
+            if "localhost" in self.oidc_issuer:
+                raise ValueError("Set SHADOWPF_OIDC_ISSUER to your identity provider in production.")
+        if self.auth_mode is AuthMode.DEV and len(self.dev_secret.get_secret_value()) < 32:
+            raise ValueError("SHADOWPF_DEV_SECRET must be at least 32 characters when auth_mode=dev.")
+        return self
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

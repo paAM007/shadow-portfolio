@@ -92,6 +92,7 @@ class RuleResult:
     value: Decimal  # measured value, as a fraction of net assets unless the rule says otherwise
     subject: str = ""  # eg the issuer or sector that sets the value
     detail: str = ""
+    amount: Decimal | None = None  # rupee exposure of ``subject``, for per-subject concentration rules
 
     @property
     def status(self) -> Status:
@@ -110,6 +111,15 @@ class RuleResult:
         return self.rule.limit - self.value if self.rule.direction is Direction.MAX else self.value - self.rule.limit
 
     def worse_than(self, other: RuleResult) -> bool:
+        """Does this result make the rule's position worse than ``other``?
+
+        For per-subject concentration limits the test is the rupee exposure to the same subject, as in a
+        passive breach: the scheme may not add to an over-limit issuer, but trading anything else (which
+        moves net assets by a few rupees of costs, or sells other stocks to meet redemptions) does not
+        count as worsening it.
+        """
+        if self.amount is not None and other.amount is not None and self.subject == other.subject:
+            return self.amount > other.amount
         if self.rule.direction is Direction.MAX:
             return self.value > other.value
         return self.value < other.value
@@ -203,7 +213,7 @@ def _group_max(
     if not agg:
         return RuleResult(spec, ZERO, detail="no positions in scope")
     subject, worst = max(agg.items(), key=lambda kv: kv[1])
-    return RuleResult(spec, ctx.frac(worst), subject=subject)
+    return RuleResult(spec, ctx.frac(worst), subject=subject, amount=worst)
 
 
 def _issuer_key(ctx: EvalContext) -> Callable[[PositionValue], str | None]:

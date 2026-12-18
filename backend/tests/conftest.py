@@ -208,6 +208,7 @@ def config() -> SchemeConfig:
         plans=(PlanConfig("direct", D("0.0068")), PlanConfig("regular", D("0.0162"))),
         rule_pack=load_rule_pack("flexi_cap"),
         amc={"overseas_headroom_inr": str(50 * CRORE)},
+        cash_sweep=False,  # most tests look at bank cash directly; the sweep has its own test
     )
 
 
