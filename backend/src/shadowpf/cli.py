@@ -111,6 +111,146 @@ def cmd_run_days(a: argparse.Namespace) -> int:
     return 1 if failures else 0
 
 
+def cmd_load_instruments(a: argparse.Namespace) -> int:
+    from shadowpf.db.session import owner_session
+    from shadowpf.services.audit_log import audit
+    from shadowpf.services.ingest import load_instrument_master
+
+    with owner_session() as s:
+        n = load_instrument_master(s, Path(a.file))
+        audit(s, "cli", "instruments.loaded", "instruments", Path(a.file).name, {"count": n})
+    log.info("loaded %d instruments", n)
+    return 0
+
+
+def cmd_extend_calendar(a: argparse.Namespace) -> int:
+    from datetime import timedelta
+
+    from shadowpf.db.models import TradingDay
+    from shadowpf.db.session import owner_session
+    from shadowpf.services.market_store import upsert_calendar
+
+    holidays: set[date] = set()
+    if a.holidays:
+        for line in Path(a.holidays).read_text(encoding="utf-8").splitlines():
+            line = line.split("#", 1)[0].strip()
+            if line:
+                holidays.add(date.fromisoformat(line))
+    with owner_session() as s:
+        last = s.scalar(select(TradingDay.on).order_by(TradingDay.on.desc()).limit(1)) or date.today()
+        days, d = [], last + timedelta(days=1)
+        while d <= a.until:
+            if d.weekday() < 5 and d not in holidays:
+                days.append(d)
+            d += timedelta(days=1)
+        upsert_calendar(s, days)
+        for h in holidays:
+            if s.get(TradingDay, h) is not None:
+                s.delete(s.get(TradingDay, h))
+    log.info("calendar extended by %d days to %s (%d holidays applied)", len(days), a.until, len(holidays))
+    return 0
+
+
+def cmd_load_market(a: argparse.Namespace) -> int:
+    from datetime import timedelta
+
+    from shadowpf.adapters import DataNotAvailable, get_adapter
+    from shadowpf.adapters.amfi import fetch_navs
+    from shadowpf.adapters.base import RealFundData
+    from shadowpf.adapters.files import FilesAdapter
+    from shadowpf.core.settings import get_settings
+    from shadowpf.db.models import Cohort, Scheme
+    from shadowpf.db.session import owner_session
+    from shadowpf.services.audit_log import audit
+    from shadowpf.services.ingest import store_day, store_real_fund
+
+    settings = get_settings()
+    adapter = get_adapter(settings)
+    files = FilesAdapter(settings.data_dir)
+    start = a.date or a.from_ or date.today()
+    end = a.date or a.to or start
+    with owner_session() as s:
+        scheme_ids = sorted({c.scheme_id for c in s.scalars(select(Cohort).where(Cohort.status != "closed"))})
+        amfi_codes = {sid: (s.get(Scheme, sid).config or {}).get("amfi_codes") for sid in scheme_ids}  # type: ignore[union-attr]
+    status = 0
+    d = start
+    while d <= end:
+        if d.weekday() >= 5:
+            d += timedelta(days=1)
+            continue
+        try:
+            day = adapter.fetch_day(d)
+        except DataNotAvailable as exc:
+            log.warning("%s: no market data (%s); if it was a market holiday run: shadowpf mark-holiday %s", d, exc, d)
+            d += timedelta(days=1)
+            continue
+        with owner_session() as s:
+            rep = store_day(s, day)
+            for sid in scheme_ids:
+                try:
+                    rf = files.fetch_real_fund(sid, d)
+                except DataNotAvailable:
+                    codes = amfi_codes.get(sid)
+                    if not codes:
+                        log.error("%s: no real fund data for %s (add it to real_fund.csv)", d, sid)
+                        status = 1
+                        continue
+                    try:
+                        rf = RealFundData(on=d, source="amfi", navs=fetch_navs(codes, d))
+                    except DataNotAvailable as exc:
+                        log.error("%s: %s", d, exc)
+                        status = 1
+                        continue
+                    log.warning("%s %s: NAV from AMFI; no registrar flows for the day, treated as none", d, sid)
+                store_real_fund(s, sid, rf)
+            audit(
+                s,
+                "cli",
+                "market.loaded",
+                "market",
+                d.isoformat(),
+                {
+                    "source": rep.source,
+                    "prices": rep.prices,
+                    "new_instruments": rep.new_instruments,
+                    "indices": rep.indices,
+                    "fx": rep.fx,
+                    "corporate_actions": rep.corporate_actions,
+                },
+            )
+        log.info(
+            "%s: %d prices, %d new instruments, %d indices, %d fx",
+            d,
+            rep.prices,
+            rep.new_instruments,
+            rep.indices,
+            rep.fx,
+        )
+        if rep.unclassified_equities:
+            log.warning(
+                "%s: %d new equities need a sector and market-cap category: %s",
+                d,
+                len(rep.unclassified_equities),
+                ", ".join(rep.unclassified_equities[:20]),
+            )
+        for n in rep.notes[:20]:
+            log.info("  note: %s", n)
+        d += timedelta(days=1)
+    return status
+
+
+def cmd_mark_holiday(a: argparse.Namespace) -> int:
+    from shadowpf.db.session import owner_session
+    from shadowpf.services.audit_log import audit
+    from shadowpf.services.ingest import mark_holiday
+
+    with owner_session() as s:
+        mark_holiday(s, a.date)
+        audit(s, "cli", "calendar.holiday", "calendar", a.date.isoformat(), {})
+    log.info("%s marked as a market holiday", a.date)
+    return 0
+
+
 def cmd_verify(_: argparse.Namespace) -> int:
     from shadowpf.db.models import Portfolio
     from shadowpf.db.session import owner_session
@@ -169,6 +309,21 @@ def main(argv: list[str] | None = None) -> int:
     sp.add_argument("--cohort", type=uuid.UUID)
     sp.add_argument("--until", type=date.fromisoformat)
     sp.set_defaults(fn=cmd_run_days)
+    sp = sub.add_parser("load-instruments", help="load or update the instrument master")
+    sp.add_argument("file")
+    sp.set_defaults(fn=cmd_load_instruments)
+    sp = sub.add_parser("extend-calendar", help="add expected trading days")
+    sp.add_argument("--until", type=date.fromisoformat, required=True)
+    sp.add_argument("--holidays", help="text file, one ISO date per line (# comments allowed)")
+    sp.set_defaults(fn=cmd_extend_calendar)
+    sp = sub.add_parser("load-market", help="fetch and store market data for a day or a range")
+    sp.add_argument("--date", type=date.fromisoformat)
+    sp.add_argument("--from", dest="from_", type=date.fromisoformat)
+    sp.add_argument("--to", type=date.fromisoformat)
+    sp.set_defaults(fn=cmd_load_market)
+    sp = sub.add_parser("mark-holiday", help="remove a day from the trading calendar")
+    sp.add_argument("date", type=date.fromisoformat)
+    sp.set_defaults(fn=cmd_mark_holiday)
     sub.add_parser("verify", help="re-verify the audit log and decision journals").set_defaults(fn=cmd_verify)
     sp = sub.add_parser("serve", help="run the API server")
     sp.add_argument("--host", default="0.0.0.0")  # noqa: S104 - inside a container behind a proxy

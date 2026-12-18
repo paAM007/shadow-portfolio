@@ -46,7 +46,7 @@ select = ["E", "F", "W", "I", "B", "UP", "S", "SIM", "RUF"]
 ignore = ["S101", "RUF001", "RUF002", "RUF003", "RUF009", "RUF005", "RUF007"]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S", "B"]
+"tests/**" = ["S", "B", "E501"]  # fixtures reproduce published file headers verbatim
 # Migrations build DDL from module constants only, never from input.
 "migrations/**" = ["S608"]
 
