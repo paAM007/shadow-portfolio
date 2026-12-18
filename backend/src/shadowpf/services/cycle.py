@@ -285,7 +285,13 @@ def run_cohort_day(
     prev_day = market.previous_trading_day(on)
     if prev_day != cohort.last_run_date:
         raise CycleError(f"run {prev_day} first: days must be processed in order (last run {cohort.last_run_date})")
+    # Never value a day on yesterday's prices: the day's closing prices, benchmark and the real fund's
+    # published NAV and flows must all be loaded first.
+    if on not in market.indices.get(config.benchmark, {}) or not any(on in bars for bars in market.bars.values()):
+        raise CycleError(f"market data for {on} is not loaded yet")
     real = real_fund_day(s, cohort.scheme_id, on)
+    if real is None or not real.nav:
+        raise CycleError(f"the real fund's NAV and flows for {on} are not loaded yet")
     portfolios = list(s.scalars(select(Portfolio).where(Portfolio.cohort_id == cohort.id).order_by(Portfolio.code)))
     cash_rate = _cash_rate(market, prev_day, config.treps_default_rate)
     report: dict[str, Any] = {"date": on.isoformat(), "portfolios": {}}
@@ -331,6 +337,10 @@ def run_cohort_day(
             )
             if weights is not None:  # keep drifted weights rather than recomputed ones between disclosures
                 row.holdings = [dict(h, w=weights.get(h["id"], h["w"])) for h in row.holdings]
+            published = s.get(RealFundDayRow, (cohort.scheme_id, on))
+            if published is not None:
+                na = val.net_assets
+                published.mix = {k.value: float(safe_div(v, na)) for k, v in val.bucket_values().items()}
             report["portfolios"][p.code] = {"nav": str(navs[config.primary_plan])}
             continue
 

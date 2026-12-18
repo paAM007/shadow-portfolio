@@ -39,6 +39,8 @@ class Settings(BaseSettings):
     oidc_audience: str = "shadowpf-api"
     oidc_jwks_url: str | None = None  # defaults to the issuer's discovery document
     oidc_roles_claim: str = "realm_access.roles"  # dotted path in the access token
+    oidc_role_prefix: str = ""  # eg "shadowpf-" when the IdP's role names are namespaced
+    oidc_client_id: str = "shadowpf-web"  # public client the web app signs in with (PKCE)
     dev_secret: SecretStr = SecretStr("")  # HMAC key for dev tokens; must be set when auth_mode=dev
 
     cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:5173"])

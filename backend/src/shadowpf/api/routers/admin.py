@@ -1,0 +1,224 @@
+"""Programme administration: people, roles and cohorts.
+
+Writes here run as the schema owner after the API has checked the caller's role, and every change
+is written to the audit log with the admin's identity.
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import date
+from typing import Annotated, Any, Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from pydantic import BaseModel, Field, model_validator
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+
+from shadowpf.db.models import Cohort, Portfolio, RoleAssignment, Scheme, User
+from shadowpf.db.session import owner_session
+from shadowpf.services.audit_log import audit
+from shadowpf.services.cycle import CycleError, start_cohort
+
+from ..auth import ROLES, Principal
+from ..deps import client_ip, require
+
+router = APIRouter(prefix="/admin", tags=["admin"])
+AdminDep = Annotated[Principal, Depends(require("admin"))]
+Role = Literal["participant", "admin", "reviewer", "compliance", "operator"]
+
+
+@router.get("/users")
+def users(_: AdminDep) -> list[dict[str, Any]]:
+    with owner_session() as s:
+        roles: dict[uuid.UUID, list[str]] = {}
+        for ra in s.scalars(select(RoleAssignment)):
+            roles.setdefault(ra.user_id, []).append(ra.role)
+        return [
+            {
+                "id": u.id,
+                "subject": u.subject,
+                "name": u.name,
+                "email": u.email,
+                "roles": sorted(set(roles.get(u.id, []))),
+                "last_seen_at": u.last_seen_at,
+            }
+            for u in s.scalars(select(User).order_by(User.name))
+        ]
+
+
+class UserIn(BaseModel):
+    subject: str = Field(min_length=1, max_length=255, description="The identity provider's subject (sub) claim")
+    name: str = Field(min_length=1, max_length=200)
+    email: str | None = Field(default=None, max_length=320)
+    roles: list[Role] = Field(default_factory=list)
+
+
+@router.post("/users", status_code=status.HTTP_201_CREATED)
+def create_user(body: UserIn, request: Request, admin: AdminDep) -> dict[str, Any]:
+    with owner_session() as s:
+        if s.scalar(select(User).where(User.subject == body.subject)):
+            raise HTTPException(status.HTTP_409_CONFLICT, "A user with this subject already exists.")
+        u = User(subject=body.subject, name=body.name, email=body.email)
+        s.add(u)
+        s.flush()
+        for r in sorted(set(body.roles)):
+            s.add(RoleAssignment(user_id=u.id, role=r, cohort_id=None))
+        audit(
+            s,
+            admin.actor,
+            "user.created",
+            "user",
+            str(u.id),
+            {"subject": body.subject, "roles": body.roles},
+            client_ip(request),
+        )
+        return {"id": u.id}
+
+
+class RoleIn(BaseModel):
+    role: Role
+
+
+@router.post("/users/{user_id}/roles", status_code=status.HTTP_201_CREATED)
+def grant_role(user_id: uuid.UUID, body: RoleIn, request: Request, admin: AdminDep) -> dict[str, str]:
+    with owner_session() as s:
+        if s.get(User, user_id) is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "User not found.")
+        exists = s.scalar(
+            select(RoleAssignment).where(
+                RoleAssignment.user_id == user_id, RoleAssignment.role == body.role, RoleAssignment.cohort_id.is_(None)
+            )
+        )
+        if exists is None:
+            s.add(RoleAssignment(user_id=user_id, role=body.role, cohort_id=None))
+            audit(s, admin.actor, "role.granted", "user", str(user_id), {"role": body.role}, client_ip(request))
+    return {"status": "granted"}
+
+
+@router.delete("/users/{user_id}/roles/{role}")
+def revoke_role(user_id: uuid.UUID, role: str, request: Request, admin: AdminDep) -> dict[str, str]:
+    if role not in ROLES:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Unknown role.")
+    if user_id == admin.user_id and role == "admin":
+        raise HTTPException(status.HTTP_409_CONFLICT, "You cannot remove your own admin role.")
+    with owner_session() as s:
+        rows = s.scalars(
+            select(RoleAssignment).where(RoleAssignment.user_id == user_id, RoleAssignment.role == role)
+        ).all()
+        for r in rows:
+            s.delete(r)
+        if rows:
+            audit(s, admin.actor, "role.revoked", "user", str(user_id), {"role": role}, client_ip(request))
+    return {"status": "revoked"}
+
+
+class CohortIn(BaseModel):
+    scheme_id: str = Field(min_length=1, max_length=80)
+    name: str = Field(min_length=3, max_length=200)
+    start_date: date
+    end_date: date
+    start_mode: Literal["copy", "cash"] = "copy"
+    real_fund_visibility: Literal["none", "mix", "holdings"] = "mix"
+    reviewer_visibility: Literal["live", "monthly", "end"] = "live"
+
+    @model_validator(mode="after")
+    def _dates(self) -> CohortIn:
+        if (self.end_date - self.start_date).days < 365:
+            raise ValueError("A programme runs for at least a year so results mean something.")
+        return self
+
+
+@router.post("/cohorts", status_code=status.HTTP_201_CREATED)
+def create_cohort(body: CohortIn, request: Request, admin: AdminDep) -> dict[str, Any]:
+    with owner_session() as s:
+        scheme = s.get(Scheme, body.scheme_id)
+        if scheme is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Scheme not found. Load it with the CLI first.")
+        c = Cohort(**body.model_dump(), status="draft")
+        s.add(c)
+        s.flush()
+        s.add(Portfolio(cohort_id=c.id, kind="real_fund", code="FUND", owner_id=None, display_name=scheme.name))
+        audit(s, admin.actor, "cohort.created", "cohort", str(c.id), body.model_dump(), client_ip(request))
+        return {"id": c.id}
+
+
+class CohortPatch(BaseModel):
+    real_fund_visibility: Literal["none", "mix", "holdings"] | None = None
+    reviewer_visibility: Literal["live", "monthly", "end"] | None = None
+    status: Literal["closed"] | None = None
+
+
+@router.patch("/cohorts/{cohort_id}")
+def update_cohort(cohort_id: uuid.UUID, body: CohortPatch, request: Request, admin: AdminDep) -> dict[str, str]:
+    changes = body.model_dump(exclude_none=True)
+    with owner_session() as s:
+        c = s.get(Cohort, cohort_id)
+        if c is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Programme not found.")
+        before = {k: getattr(c, k) for k in changes}
+        for k, v in changes.items():
+            setattr(c, k, v)
+        audit(
+            s,
+            admin.actor,
+            "cohort.updated",
+            "cohort",
+            str(c.id),
+            {"before": before, "after": changes},
+            client_ip(request),
+        )
+    return {"status": "updated"}
+
+
+class ParticipantIn(BaseModel):
+    user_id: uuid.UUID
+    display_name: str = Field(min_length=1, max_length=200)
+    code: str | None = Field(default=None, pattern=r"^P-\d{2,3}$")
+
+
+@router.post("/cohorts/{cohort_id}/participants", status_code=status.HTTP_201_CREATED)
+def add_participant(cohort_id: uuid.UUID, body: ParticipantIn, request: Request, admin: AdminDep) -> dict[str, Any]:
+    with owner_session() as s:
+        c = s.get(Cohort, cohort_id, with_for_update=True)
+        if c is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Programme not found.")
+        if c.status != "draft":
+            raise HTTPException(status.HTTP_409_CONFLICT, "Participants are added before the programme starts.")
+        if s.get(User, body.user_id) is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "User not found.")
+        n = len(s.scalars(select(Portfolio).where(Portfolio.cohort_id == c.id, Portfolio.kind == "shadow")).all())
+        code = body.code or f"P-{n + 1:02d}"
+        p = Portfolio(cohort_id=c.id, kind="shadow", code=code, owner_id=body.user_id, display_name=body.display_name)
+        s.add(p)
+        s.add(RoleAssignment(user_id=body.user_id, role="participant", cohort_id=c.id))
+        try:
+            s.flush()
+        except IntegrityError:
+            raise HTTPException(status.HTTP_409_CONFLICT, "That code or person is already in this programme.") from None
+        audit(
+            s,
+            admin.actor,
+            "cohort.participant_added",
+            "cohort",
+            str(c.id),
+            {"user_id": body.user_id, "code": code},
+            client_ip(request),
+        )
+        return {"portfolio_id": p.id, "code": code}
+
+
+@router.post("/cohorts/{cohort_id}/start")
+def start(cohort_id: uuid.UUID, request: Request, admin: AdminDep) -> dict[str, Any]:
+    with owner_session() as s:
+        c = s.get(Cohort, cohort_id, with_for_update=True)
+        if c is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Programme not found.")
+        if c.status != "draft":
+            raise HTTPException(status.HTTP_409_CONFLICT, "This programme has already started.")
+        try:
+            start_cohort(s, c, admin.actor)
+        except CycleError as exc:
+            raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from None
+        c.status = "active"
+        return {"status": "active", "start_date": c.start_date}

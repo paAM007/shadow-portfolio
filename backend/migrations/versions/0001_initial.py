@@ -59,7 +59,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
     WHERE p.id = pid
       AND (
         (p.kind = 'shadow' AND p.owner_id = app_user())
-        OR (p.kind = 'real_fund' AND coalesce(app_cohort_visibility(p.cohort_id), 'none') <> 'none')
+        OR (p.kind = 'real_fund' AND app_cohort_visibility(p.cohort_id) = 'holdings')
         OR app_has_role('reviewer') OR app_has_role('compliance')
       )
   )

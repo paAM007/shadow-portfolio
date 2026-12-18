@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 import math
+import os
+import uuid
+from collections.abc import Iterator
 from datetime import date, timedelta
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 
@@ -231,3 +235,51 @@ def state(config, market):
         holdings,
     )
     return s
+
+
+# ------------------------------------------------------------------------------------ database
+# Tests that need PostgreSQL use the ``seeded`` fixture. Point it at a disposable database:
+#
+#   SHADOWPF_TEST_OWNER_URL=postgresql+psycopg://shadowpf_owner:owner@localhost:5432/shadowpf_test
+#   SHADOWPF_TEST_APP_URL=postgresql+psycopg://shadowpf_app:app@localhost:5432/shadowpf_test
+#
+# It migrates the schema and seeds three weeks of the demo programme. Without the variables those
+# tests are skipped.
+TEST_OWNER_URL = os.environ.get("SHADOWPF_TEST_OWNER_URL")
+TEST_APP_URL = os.environ.get("SHADOWPF_TEST_APP_URL")
+TEST_DEV_SECRET = "test-only-dev-secret-0123456789abcdef"
+
+
+@pytest.fixture(scope="session")
+def seeded() -> Iterator[dict[str, uuid.UUID]]:
+    if not (TEST_OWNER_URL and TEST_APP_URL):
+        pytest.skip("needs SHADOWPF_TEST_OWNER_URL and SHADOWPF_TEST_APP_URL")
+    from alembic import command
+    from alembic.config import Config
+    from sqlalchemy import select
+
+    from shadowpf.core.settings import get_settings
+    from shadowpf.db.models import Portfolio, User
+    from shadowpf.db.session import owner_session, reset_engines
+    from shadowpf.sample.seed import seed
+
+    os.environ.update(
+        SHADOWPF_DATABASE_OWNER_URL=TEST_OWNER_URL,
+        SHADOWPF_DATABASE_URL=TEST_APP_URL,
+        SHADOWPF_ENVIRONMENT="test",
+        SHADOWPF_AUTH_MODE="dev",
+        SHADOWPF_DEV_SECRET=TEST_DEV_SECRET,
+    )
+    get_settings.cache_clear()
+    reset_engines()
+    root = Path(__file__).resolve().parents[1]
+    cfg = Config(str(root / "alembic.ini"))
+    cfg.set_main_option("script_location", str(root / "migrations"))
+    command.upgrade(cfg, "head")
+    seed(owner_session, end=date(2026, 6, 8))
+    with owner_session() as s:
+        ids = {p.code: p.id for p in s.scalars(select(Portfolio))}
+        ids |= {f"user:{u.subject}": u.id for u in s.scalars(select(User))}
+    yield ids
+    reset_engines()
+    get_settings.cache_clear()

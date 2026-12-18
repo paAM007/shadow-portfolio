@@ -1,54 +1,24 @@
 """Database guarantees: row-level security, append-only records and both hash chains.
 
 These run against a real PostgreSQL (the guarantees live in the database, so a mock would prove
-nothing). Point them at a disposable database with::
-
-    SHADOWPF_TEST_OWNER_URL=postgresql+psycopg://shadowpf_owner:owner@localhost:5432/shadowpf_test
-    SHADOWPF_TEST_APP_URL=postgresql+psycopg://shadowpf_app:app@localhost:5432/shadowpf_test
-
-The module seeds three weeks of the demo programme into it. Without the variables it is skipped.
+nothing); see the ``seeded`` fixture in conftest.py for how to point them at one.
 """
 
 from __future__ import annotations
 
-import os
 import uuid
-from collections.abc import Iterator
 from datetime import UTC, date, datetime
 
 import pytest
 from sqlalchemy import select, text
 from sqlalchemy.exc import DBAPIError, ProgrammingError
 
-OWNER_URL = os.environ.get("SHADOWPF_TEST_OWNER_URL")
-APP_URL = os.environ.get("SHADOWPF_TEST_APP_URL")
-pytestmark = pytest.mark.skipif(not (OWNER_URL and APP_URL), reason="needs SHADOWPF_TEST_OWNER_URL and _APP_URL")
+pytestmark = pytest.mark.usefixtures("seeded")
 
 
-@pytest.fixture(scope="module")
-def db() -> Iterator[dict[str, uuid.UUID]]:
-    from alembic import command
-    from alembic.config import Config
-
-    from shadowpf.core.settings import get_settings
-    from shadowpf.db.models import Portfolio, User
-    from shadowpf.db.session import owner_session, reset_engines
-    from shadowpf.sample.seed import seed
-
-    os.environ["SHADOWPF_DATABASE_OWNER_URL"] = OWNER_URL or ""
-    os.environ["SHADOWPF_DATABASE_URL"] = APP_URL or ""
-    get_settings.cache_clear()
-    reset_engines()
-    cfg = Config(str(os.path.join(os.path.dirname(__file__), "..", "alembic.ini")))
-    cfg.set_main_option("script_location", os.path.join(os.path.dirname(__file__), "..", "migrations"))
-    command.upgrade(cfg, "head")
-    seed(owner_session, end=date(2026, 6, 8))
-    with owner_session() as s:
-        ids = {p.code: p.id for p in s.scalars(select(Portfolio))}
-        ids |= {f"user:{u.subject}": u.id for u in s.scalars(select(User))}
-    yield ids
-    reset_engines()
-    get_settings.cache_clear()
+@pytest.fixture
+def db(seeded: dict[str, uuid.UUID]) -> dict[str, uuid.UUID]:
+    return seeded
 
 
 def _owner_of(db: dict[str, uuid.UUID], code: str) -> uuid.UUID:
@@ -71,7 +41,9 @@ def _codes(user: uuid.UUID | None, roles: list[str]) -> set[str]:
 
 def test_participant_sees_only_own_portfolio_and_the_real_fund(db):
     me = _owner_of(db, "P-01")
-    assert _codes(me, ["participant"]) == {"P-01", "FUND"}  # cohort real_fund_visibility = "mix"
+    # cohort real_fund_visibility = "mix": the baseline's holdings stay hidden; its published NAV and
+    # asset mix come from real_fund_days instead.
+    assert _codes(me, ["participant"]) == {"P-01"}
 
 
 def test_participants_cannot_see_each_others_data_or_names(db):
@@ -116,6 +88,7 @@ def test_real_fund_holdings_follow_cohort_visibility(db):
         assert visible() == 0  # "mix": the bucket mix only, never the stock list
         set_visibility("holdings")
         assert visible() > 0
+        assert _codes(me, ["participant"]) == {"P-01", "FUND"}
         set_visibility("none")
         assert visible() == 0
         assert _codes(me, ["participant"]) == {"P-01"}
@@ -133,9 +106,22 @@ def test_participant_cannot_write_into_another_portfolio(db):
     with pytest.raises(ProgrammingError, match="row-level security"), app_session(me, ["participant"]) as s:
         s.add(
             OrderRow(
-                id="X-1", portfolio_id=db["P-02"], instrument_id="TREPS", side="buy", amount=1, trade_date=date.today(),
-                valid_sessions=1, status="open", filled_quantity=0, filled_amount=0, sessions_tried=0, reason="",
-                journal_id="X", pre_trade={}, placed_by=me, placed_at=datetime.now(UTC),
+                id="X-1",
+                portfolio_id=db["P-02"],
+                instrument_id="TREPS",
+                side="buy",
+                amount=1,
+                trade_date=date.today(),
+                valid_sessions=1,
+                status="open",
+                filled_quantity=0,
+                filled_amount=0,
+                sessions_tried=0,
+                reason="",
+                journal_id="X",
+                pre_trade={},
+                placed_by=me,
+                placed_at=datetime.now(UTC),
             )
         )
         s.flush()
@@ -151,7 +137,10 @@ def test_app_role_cannot_rewrite_history(db):
         "UPDATE journal_entries SET thesis = 'x'",
         "DELETE FROM audit_log",
     ):
-        with pytest.raises(ProgrammingError, match="permission denied"), app_session(cio, ["reviewer", "compliance"]) as s:
+        with (
+            pytest.raises(ProgrammingError, match="permission denied"),
+            app_session(cio, ["reviewer", "compliance"]) as s,
+        ):
             s.execute(text(stmt))
 
 
@@ -179,6 +168,7 @@ def test_audit_chain_verifies_and_detects_tampering(db):
     with owner_session() as s:
         result = verify(s)
         assert result.ok and result.checked > 50
+
     # Simulate a DBA who disables the guard and edits a record: verification must catch it.
     class Rollback(Exception):
         pass
@@ -207,3 +197,19 @@ def test_every_decision_journal_chain_verifies(db):
             assert r.ok, (p.code, r)
             checked += r.checked
         assert checked > 20
+
+
+def test_cycle_refuses_a_day_without_its_market_data(db):
+    from sqlalchemy import select
+
+    from shadowpf.db.models import Cohort, TradingDay
+    from shadowpf.db.session import owner_session
+    from shadowpf.services.cycle import CycleError, run_cohort_day
+
+    with owner_session() as s:
+        c = s.scalars(select(Cohort).where(Cohort.status == "active")).one()
+        nxt = s.scalar(select(TradingDay.on).where(TradingDay.on > c.last_run_date).order_by(TradingDay.on).limit(1))
+        with pytest.raises(CycleError, match="not loaded yet"):
+            run_cohort_day(s, c.id, nxt)
+        with pytest.raises(CycleError, match="already processed"):
+            run_cohort_day(s, c.id, c.last_run_date)

@@ -1,0 +1,183 @@
+"""Command line for operators: ``shadowpf <command>``.
+
+shadowpf migrate                       create or upgrade the database schema
+shadowpf seed-demo [--end 2026-12-18]  load the fictional demo programme (wipes the database)
+shadowpf create-admin --subject S --name N
+shadowpf run-days [--cohort ID] [--until DATE]
+                                       process every pending trading day, in order
+shadowpf verify                        re-verify the audit log and every decision journal
+shadowpf serve [--host H --port P]     run the API
+"""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import sys
+import uuid
+from datetime import date
+from pathlib import Path
+
+from sqlalchemy import select
+
+log = logging.getLogger("shadowpf")
+
+
+def _alembic_config() -> object:
+    from alembic.config import Config
+
+    here = Path(__file__).resolve()
+    for root in (here.parents[2], Path.cwd()):
+        ini = root / "alembic.ini"
+        if ini.exists():
+            cfg = Config(str(ini))
+            cfg.set_main_option("script_location", str(root / "migrations"))
+            return cfg
+    raise SystemExit("alembic.ini not found: run from the backend directory or the container image")
+
+
+def cmd_migrate(_: argparse.Namespace) -> int:
+    from alembic import command
+
+    command.upgrade(_alembic_config(), "head")  # type: ignore[arg-type]
+    log.info("database schema is up to date")
+    return 0
+
+
+def cmd_seed_demo(a: argparse.Namespace) -> int:
+    from shadowpf.core.settings import Environment, get_settings
+    from shadowpf.db.session import owner_session
+    from shadowpf.sample.seed import seed
+
+    if get_settings().environment is Environment.PRODUCTION and not a.force:
+        raise SystemExit("refusing to wipe a production database; pass --force if you really mean it")
+    r = seed(owner_session, end=a.end)
+    log.info(
+        "demo programme loaded: %d days, %d orders, %d rejected, %.0fs", r.days_run, r.orders, r.rejected, r.seconds
+    )
+    return 0
+
+
+def cmd_create_admin(a: argparse.Namespace) -> int:
+    from shadowpf.db.models import RoleAssignment, User
+    from shadowpf.db.session import owner_session
+    from shadowpf.services.audit_log import audit
+
+    with owner_session() as s:
+        u = s.scalar(select(User).where(User.subject == a.subject))
+        if u is None:
+            u = User(subject=a.subject, name=a.name, email=a.email)
+            s.add(u)
+            s.flush()
+        if not s.scalar(select(RoleAssignment).where(RoleAssignment.user_id == u.id, RoleAssignment.role == "admin")):
+            s.add(RoleAssignment(user_id=u.id, role="admin", cohort_id=None))
+        audit(s, "cli", "role.granted", "user", str(u.id), {"role": "admin", "subject": a.subject})
+    log.info("%s is a programme admin", a.subject)
+    return 0
+
+
+def cmd_run_days(a: argparse.Namespace) -> int:
+    from shadowpf.db.models import Cohort, TradingDay
+    from shadowpf.db.session import owner_session
+    from shadowpf.services.cycle import CycleError, run_cohort_day
+
+    with owner_session() as s:
+        q = select(Cohort).where(Cohort.status == "active")
+        if a.cohort:
+            q = q.where(Cohort.id == a.cohort)
+        cohorts = [(c.id, c.name, c.last_run_date) for c in s.scalars(q)]
+        until = a.until or s.scalar(
+            select(TradingDay.on).where(TradingDay.on <= date.today()).order_by(TradingDay.on.desc()).limit(1)
+        )
+    failures = 0
+    for cid, name, last in cohorts:
+        if last is None or until is None:
+            continue
+        with owner_session() as s:
+            days = list(
+                s.scalars(
+                    select(TradingDay.on).where(TradingDay.on > last, TradingDay.on <= until).order_by(TradingDay.on)
+                )
+            )
+        for d in days:
+            try:
+                with owner_session() as s:  # one transaction per day: a failure leaves earlier days committed
+                    run_cohort_day(s, cid, d)
+                log.info("%s: processed %s", name, d)
+            except CycleError as exc:
+                log.error("%s: stopped at %s: %s", name, d, exc)
+                failures += 1
+                break
+    return 1 if failures else 0
+
+
+def cmd_verify(_: argparse.Namespace) -> int:
+    from shadowpf.db.models import Portfolio
+    from shadowpf.db.session import owner_session
+    from shadowpf.services.audit_log import verify
+    from shadowpf.services.orders import verify_journal
+
+    ok = True
+    with owner_session() as s:
+        r = verify(s)
+        log.info(
+            "audit log: %s (%d records)%s",
+            "OK" if r.ok else "BROKEN",
+            r.checked,
+            "" if r.ok else f" first bad seq {r.first_bad_seq}: {r.reason}",
+        )
+        ok &= r.ok
+        for p in s.scalars(select(Portfolio).where(Portfolio.kind == "shadow").order_by(Portfolio.code)):
+            j = verify_journal(s, p.id)
+            if not j.ok:
+                log.error("journal %s: BROKEN at seq %s: %s", p.code, j.first_bad_seq, j.reason)
+            ok &= j.ok
+    log.info("verification %s", "passed" if ok else "FAILED")
+    return 0 if ok else 2
+
+
+def cmd_serve(a: argparse.Namespace) -> int:
+    import uvicorn
+
+    uvicorn.run(
+        "shadowpf.api.app:create_app",
+        factory=True,
+        host=a.host,
+        port=a.port,
+        proxy_headers=True,
+        forwarded_allow_ips=a.forwarded_allow_ips,
+        log_level="info",
+    )
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    p = argparse.ArgumentParser(prog="shadowpf", description="Shadow Portfolio operations")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("migrate", help="create or upgrade the database schema").set_defaults(fn=cmd_migrate)
+    sp = sub.add_parser("seed-demo", help="load the fictional demo programme (wipes all data)")
+    sp.add_argument("--end", type=date.fromisoformat, default=date(2026, 12, 18))
+    sp.add_argument("--force", action="store_true")
+    sp.set_defaults(fn=cmd_seed_demo)
+    sp = sub.add_parser("create-admin", help="make someone a programme admin")
+    sp.add_argument("--subject", required=True, help="their identity provider subject (sub claim)")
+    sp.add_argument("--name", required=True)
+    sp.add_argument("--email")
+    sp.set_defaults(fn=cmd_create_admin)
+    sp = sub.add_parser("run-days", help="process pending trading days for active programmes")
+    sp.add_argument("--cohort", type=uuid.UUID)
+    sp.add_argument("--until", type=date.fromisoformat)
+    sp.set_defaults(fn=cmd_run_days)
+    sub.add_parser("verify", help="re-verify the audit log and decision journals").set_defaults(fn=cmd_verify)
+    sp = sub.add_parser("serve", help="run the API server")
+    sp.add_argument("--host", default="0.0.0.0")  # noqa: S104 - inside a container behind a proxy
+    sp.add_argument("--port", type=int, default=8000)
+    sp.add_argument("--forwarded-allow-ips", default="127.0.0.1")
+    sp.set_defaults(fn=cmd_serve)
+    a = p.parse_args(argv)
+    return int(a.fn(a))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

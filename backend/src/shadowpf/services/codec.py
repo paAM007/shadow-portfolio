@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import uuid
 from dataclasses import fields
 from datetime import date
 from decimal import Decimal
@@ -18,6 +19,8 @@ def jsonable(o: Any) -> Any:
         return o.isoformat()
     if isinstance(o, StrEnum):
         return o.value
+    if isinstance(o, uuid.UUID):
+        return str(o)
     if isinstance(o, frozenset | set):
         return sorted(jsonable(x) for x in o)
     if isinstance(o, dict):

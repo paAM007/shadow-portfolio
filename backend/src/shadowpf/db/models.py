@@ -183,6 +183,9 @@ class RealFundDayRow(Base):
     navs: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
     plan_share_of_flows: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
     prenotified_redemptions: Mapped[list[Any]] = mapped_column(JSONB, default=list)  # [{"due": d, "amount": x}]
+    # Asset mix (bucket -> share of net assets), as a factsheet would publish it. Filled by the daily
+    # cycle from the baseline; participants with real_fund_visibility = "mix" see only this.
+    mix: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
     source: Mapped[str] = mapped_column(String(60))
 
 
