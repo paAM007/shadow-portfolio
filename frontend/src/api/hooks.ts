@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { api } from "./client";
 import type {
+  ManagerCall,
   Attribution,
   AuditEvent,
   AdminCohort,
@@ -48,6 +49,8 @@ export const useLeaderboard = (cid: string, vs: "fund" | "benchmark", rankBy: Ra
     retry: false,
     placeholderData: (prev) => prev,
   });
+export const useCalls = (cid: string, enabled: boolean) =>
+  useQuery({ queryKey: ["c", cid, "calls"], queryFn: get<{ calls: Record<string, ManagerCall[]> }>(`/cohorts/${cid}/calls`), enabled: enabled && !!cid });
 export const useCohortSeries = (cid: string) => useQuery({ queryKey: ["c", cid, "series"], queryFn: get<CohortSeries>(`/cohorts/${cid}/series`) });
 export const useCohortBreaches = (cid: string) => useQuery({ queryKey: ["c", cid, "breaches"], queryFn: get<Breach[]>(`/cohorts/${cid}/breaches`) });
 export interface AuditFilter {

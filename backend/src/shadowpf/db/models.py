@@ -333,6 +333,20 @@ class ComplianceReview(Base):
     __table_args__ = (Index("ix_compliance_reviews_subject", "subject_kind", "subject_id"),)
 
 
+class ManagerAssessment(Base):
+    """Leadership's call on a fund manager: hire, shortlist, watch or not now, with the reason. Append-only;
+    the latest call stands and earlier ones stay on record. Only leadership may read or write them."""
+
+    __tablename__ = "manager_assessments"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    portfolio_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("portfolios.id"), index=True)
+    call: Mapped[str] = mapped_column(String(20))  # hire | shortlist | watch | not_now
+    reason: Mapped[str] = mapped_column(Text)
+    as_of: Mapped[date] = mapped_column(Date)  # the results the call was made on
+    author_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class AiSummaryRecord(Base):
     """An AI summary of a manager's decision journal, kept so the next reader sees it without asking (and
     paying) again. Append-only; a newer summary supersedes an older one and both stay on record."""

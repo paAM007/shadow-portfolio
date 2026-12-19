@@ -22,4 +22,9 @@ describe("format", () => {
     expect(date("2026-12-17")).toBe("17 Dec 2026");
     expect(date("2026-05-01", false)).toBe("1 May");
   });
+
+  it("dates a timestamp in IST, not UTC", () => {
+    expect(date("2026-12-19T21:50:00Z")).toBe("20 Dec 2026"); // 3:20 am IST
+    expect(date("2026-12-19T18:00:00+00:00")).toBe("19 Dec 2026"); // 11:30 pm IST
+  });
 });

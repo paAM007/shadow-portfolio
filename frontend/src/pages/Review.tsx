@@ -1,8 +1,9 @@
 import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { download } from "../api/client";
-import { useAttribution, useCohortBreaches, useCohortSeries, useCompliance, useDecisionQuality, useLeaderboard, useMe } from "../api/hooks";
-import type { Attribution, CohortSeries, LeaderRow, RankBy, Verdict } from "../api/types";
+import { useAttribution, useCalls, useCohortBreaches, useCohortSeries, useCompliance, useDecisionQuality, useLeaderboard, useMe } from "../api/hooks";
+import type { Attribution, CohortSeries, LeaderRow, ManagerCall, RankBy, Verdict } from "../api/types";
+import { CallBox, CallTag } from "../components/Calls";
 import { AXIS, EChart, TOOLTIP } from "../components/EChart";
 import { type Col, SortTable } from "../components/SortTable";
 import { DivergingBar, ErrorBox, Info, Kpi, Loading, Meta, Panel, Seg, Skeleton } from "../components/ui";
@@ -33,7 +34,7 @@ export function VerdictTag({ v }: { v: Verdict | null | undefined }) {
 }
 
 const who = (r: { code: string; participant?: string | null; name: string }) => r.participant ?? `${r.code}, ${r.name}`;
-const EXTRA = new Set(["vol", "te", "as", "turn", "hit"]);
+const EXTRA = new Set(["vol", "te", "as", "turn", "hit", "mdd"]);
 
 /** The answer leadership opened the page for, in one sentence. */
 function headline(shadow: LeaderRow[], clearlyAhead: number, n: number, against: string): string {
@@ -196,7 +197,7 @@ function AttributionPanel({ a, label, part }: { a: Attribution; label: string; p
   );
 }
 
-function Focus({ row, cohortVis }: { row: LeaderRow; cohortVis: string }) {
+function Focus({ row, cohortVis, cid, calls }: { row: LeaderRow; cohortVis: string; cid: string; calls: ManagerCall[] | null }) {
   const at = useAttribution(row.portfolio_id);
   const dq = useDecisionQuality(row.portfolio_id);
   return (
@@ -207,6 +208,7 @@ function Focus({ row, cohortVis }: { row: LeaderRow; cohortVis: string }) {
       sub={`${row.code}, ${row.name}. ${row.decisions} decisions${row.open_breaches ? `, ${row.open_breaches} open breach${row.open_breaches > 1 ? "es" : ""}` : ""}.`}
       right={<Link className="btn" to={`/p/${row.portfolio_id}/overview`}>Open portfolio</Link>}
     >
+      {calls && <div style={{ marginBottom: 16 }}><CallBox key={row.portfolio_id} cid={cid} pid={row.portfolio_id} who={row.participant ?? row.name} history={calls} /></div>}
       <div style={{ marginBottom: 20 }}><AiSummary key={row.portfolio_id} pid={row.portfolio_id} who={row.participant ?? row.name} /></div>
       <div className="split">
       <div>
@@ -313,6 +315,8 @@ export function ReviewPage() {
   const [rankBy, setRankBy] = useState<RankBy>("return");
   const lb = useLeaderboard(cid, vs, rankBy);
   const comp = useCompliance(cid);
+  const callsQ = useCalls(cid, isReviewer);
+  const callsBy = callsQ.data?.calls;
   const series = useCohortSeries(cid);
   const [focus, setFocus] = useState<string | null>(null);
   const [dlErr, setDlErr] = useState<unknown>(null);
@@ -339,6 +343,7 @@ export function ReviewPage() {
       ),
     },
     { key: "verdict", label: "Verdict", align: "left", value: (r) => (r.verdict ? ["ahead", "inconclusive", "too_early", "behind"].indexOf(r.verdict) : null), render: (r) => (r.kind === "real_fund" && vs === "fund" ? <span className="muted">—</span> : <VerdictTag v={r.verdict} />) },
+    ...(callsBy ? [{ key: "call", label: "Call", align: "left" as const, value: (r: LeaderRow) => { const c = callsBy[r.portfolio_id]?.[0]; return c ? ["hire", "shortlist", "watch", "not_now"].indexOf(c.call) : null; }, render: (r: LeaderRow) => (r.kind === "real_fund" ? <span className="muted">—</span> : <CallTag c={callsBy[r.portfolio_id]?.[0]} empty="—" />) }] : []),
     { key: "total", label: "Return", value: (r) => r.total_return, render: (r) => pct(r.total_return, 2, true), className: (r) => tone(r.total_return) },
     { key: "excess", label: vs === "fund" ? "vs fund, a year" : "vs index, a year", value: (r) => r.excess_return, render: (r) => (r.kind === "real_fund" && vs === "fund" ? "—" : pp(r.excess_return, 2)), className: (r) => (r.kind === "real_fund" && vs === "fund" ? "muted" : tone(r.excess_return)) },
     { key: "ci", label: "90% range", value: (r) => r.excess_ci_low, render: (r) => (r.kind === "real_fund" && vs === "fund" ? "—" : <span className="muted">{pp(r.excess_ci_low, 1).replace(" pp", "")} to {pp(r.excess_ci_high, 1)}</span>) },
@@ -351,7 +356,7 @@ export function ReviewPage() {
     { key: "turn", label: "Turnover", value: (r) => r.turnover, render: (r) => (r.turnover == null ? "—" : pct(r.turnover, 0)) },
     { key: "hit", label: "Hit rate", value: (r) => r.hit_rate, render: (r) => (r.hit_rate == null ? "—" : pct(r.hit_rate, 0)) },
     { key: "br", label: "Breaches", value: (r) => r.breaches, render: (r) => (r.open_breaches ? <span className="tag tag-bad">{r.open_breaches} open of {r.breaches}</span> : r.breaches), className: () => "" },
-  ], [vs, focusId]);
+  ], [vs, focusId, callsBy]);
 
   if (lb.isLoading || me.isLoading) return <div className="page"><Loading /></div>;
   if (lb.error || !lb.data) return <div className="page"><ErrorBox error={lb.error} /></div>;
@@ -426,7 +431,7 @@ export function ReviewPage() {
               <button type="button" className="linkbtn" aria-expanded={more} onClick={() => setMore(!more)}>{more ? "Show fewer measures" : "Show all measures"}</button>
             </div>
           </Panel>
-          {focusRow ? <Focus row={focusRow} cohortVis={cohort?.reviewer_visibility ?? "live"} /> : <Panel className="s12"><div className="empty">No shadow portfolios yet.</div></Panel>}
+          {focusRow ? <Focus row={focusRow} cohortVis={cohort?.reviewer_visibility ?? "live"} cid={cid} calls={callsBy ? callsBy[focusRow.portfolio_id] ?? [] : null} /> : <Panel className="s12"><div className="empty">No shadow portfolios yet.</div></Panel>}
             </>
           )}
           {view === "breaches" && <Breaches cid={cid} />}

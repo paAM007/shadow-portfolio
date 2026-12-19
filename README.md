@@ -30,6 +30,7 @@ The screenshots use the built-in demo programme. It runs on real, public data: e
 ## What leadership gets
 
 - A leaderboard against the real fund or the index, ranked by return, excess return, information ratio or Sharpe. Excess return comes with a 90% range from a block bootstrap and a plain verdict (clearly ahead, clearly behind, too close to call), so luck is not mistaken for skill.
+- A place to record the hiring decision. Leadership records a call on each manager (hire, shortlist, watch or not now) with the reason. Calls are kept with their history, sealed in the audit trail, never shown to the manager, and carried into the board report.
 - A one-page board report that prints to A4 or saves as PDF.
 - Risk and return for every portfolio: volatility, Sharpe, Sortino, maximum drawdown, tracking error, information ratio, beta, alpha and active share against the real fund.
 - Brinson-Fachler attribution against the real fund, linked over the period. It splits the result into allocation, selection, costs and timing.

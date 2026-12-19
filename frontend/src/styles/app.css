@@ -598,3 +598,13 @@ select.field { appearance: auto; }
 .ai-text p { margin: 0 0 10px; }
 .ai-text ul { margin: 0 0 10px; padding-left: 20px; }
 .ai-text li { margin: 0 0 4px; }
+
+/* leadership's call on a manager */
+.callbox { padding: 16px 18px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel-2); }
+.callbox-head { display: flex; gap: 16px; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; }
+.callbox-head > div:first-child { flex: 1 1 320px; }
+.callbox h3 { margin: 0 0 6px; font-size: 16px; }
+.callbox-reason { margin: 10px 0 0; padding-left: 12px; border-left: 3px solid var(--line); color: var(--ink-2); max-width: 78ch; white-space: pre-wrap; overflow-wrap: break-word; }
+.callbox-hist { margin-top: 10px; }
+.callbox-hist summary { cursor: pointer; color: var(--muted); }
+.callbox-hist ul { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 6px; }

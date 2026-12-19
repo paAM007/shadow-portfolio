@@ -10,10 +10,11 @@ from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from shadowpf.db.models import Cohort, Portfolio, User
+from shadowpf.db.models import Cohort, ManagerAssessment, Portfolio, User
 from shadowpf.services import views
 from shadowpf.services.audit_log import audit
 
@@ -40,6 +41,74 @@ def _owners(s: Session, cohort_id: uuid.UUID) -> dict[uuid.UUID, str]:
         .where(Portfolio.cohort_id == cohort_id)
     ).all()
     return {pid: name for pid, name in rows}
+
+
+# ------------------------------------------------------------------------------- leadership's calls
+Call = Literal["hire", "shortlist", "watch", "not_now"]
+LeadershipOnly = Annotated[Principal, Depends(require("reviewer"))]
+
+
+class CallIn(BaseModel):
+    portfolio_id: uuid.UUID
+    call: Call
+    reason: str = Field(min_length=10, max_length=2000)
+
+
+def _call_out(a: ManagerAssessment, names: dict[uuid.UUID, str], me: uuid.UUID | None) -> dict[str, Any]:
+    return {
+        "id": a.id,
+        "call": a.call,
+        "reason": a.reason,
+        "as_of": a.as_of,
+        "created_at": a.created_at,
+        "by": "you" if a.author_id == me else names.get(a.author_id),
+    }
+
+
+@router.get("/{cohort_id}/calls")
+def calls(cohort_id: uuid.UUID, s: DbDep, principal: LeadershipOnly) -> dict[str, Any]:
+    """Leadership's calls on each manager: the latest one and up to five before it, newest first."""
+    c, _ = _cohort(s, principal, cohort_id)
+    rows = s.scalars(
+        select(ManagerAssessment)
+        .join(Portfolio, Portfolio.id == ManagerAssessment.portfolio_id)
+        .where(Portfolio.cohort_id == c.id)
+        .order_by(ManagerAssessment.created_at.desc(), ManagerAssessment.id.desc())
+    ).all()
+    names = dict(s.execute(select(User.id, User.name).where(User.id.in_({r.author_id for r in rows}))).all())
+    out: dict[str, list[dict[str, Any]]] = {}
+    for r in rows:
+        hist = out.setdefault(str(r.portfolio_id), [])
+        if len(hist) < 6:
+            hist.append(_call_out(r, names, principal.user_id))
+    return {"calls": out}
+
+
+@router.post("/{cohort_id}/calls", status_code=status.HTTP_201_CREATED)
+def record_call(
+    cohort_id: uuid.UUID, body: CallIn, request: Request, s: DbDep, principal: LeadershipOnly
+) -> dict[str, Any]:
+    """Record leadership's call on a manager. Append-only: a new call supersedes, never replaces."""
+    c, upto = _cohort(s, principal, cohort_id)
+    p = s.get(Portfolio, body.portfolio_id)
+    if p is None or p.cohort_id != c.id or p.kind != "shadow":
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "That manager is not in this programme.")
+    a = ManagerAssessment(
+        portfolio_id=p.id, call=body.call, reason=body.reason.strip(), as_of=upto, author_id=principal.user_id
+    )
+    s.add(a)
+    s.flush()
+    s.refresh(a)
+    audit(
+        s,
+        principal.actor,
+        "manager.call",
+        "portfolio",
+        str(p.id),
+        {"code": p.code, "call": a.call, "reason": a.reason, "as_of": upto.isoformat(), "id": a.id},
+        client_ip(request),
+    )
+    return _call_out(a, {}, principal.user_id)
 
 
 RankBy = Literal["return", "excess", "information_ratio", "sharpe"]

@@ -1,5 +1,6 @@
 import { Link, useParams } from "react-router-dom";
-import { useAttribution, useCompliance, useLeaderboard, useMe } from "../api/hooks";
+import { useAttribution, useCalls, useCompliance, useLeaderboard, useMe } from "../api/hooks";
+import { CALL } from "../components/Calls";
 import type { LeaderRow } from "../api/types";
 import { ErrorBox, Loading } from "../components/ui";
 import { crore, date, dateTime, pct, plain, pp, ratio, tone } from "../lib/format";
@@ -35,6 +36,7 @@ export function ReportPage() {
   const bench = useLeaderboard(cid, "benchmark", "information_ratio");
   const comp = useCompliance(cid);
   const cohort = me.data?.cohorts.find((c) => c.id === cid);
+  const calls = useCalls(cid, !!me.data?.roles.includes("reviewer" as never)).data?.calls;
 
   if (lb.isLoading || me.isLoading) return <div className="page"><Loading /></div>;
   if (lb.error || !lb.data) return <div className="page"><ErrorBox error={lb.error} /></div>;
@@ -149,6 +151,27 @@ export function ReportPage() {
             {shadow.slice(0, 3).map((r) => <Why key={r.portfolio_id} r={r} />)}
           </ul>
         </section>
+
+        {calls && shadow.some((r) => calls[r.portfolio_id]?.length) && (
+          <section>
+            <h2>Leadership's calls</h2>
+            <ul className="bullets">
+              {(["hire", "shortlist", "watch", "not_now"] as const).flatMap((k) =>
+                shadow
+                  .filter((r) => calls[r.portfolio_id]?.[0]?.call === k)
+                  .map((r) => {
+                    const c = calls[r.portfolio_id]![0]!;
+                    return (
+                      <li key={r.portfolio_id}>
+                        <b>{CALL[k].label}: {r.participant ?? r.name}</b> ({r.code}). {c.reason}{" "}
+                        <span className="muted">{c.by === "you" ? "Your call" : `${c.by ?? "Leadership"}'s call`}, {date(c.created_at)}, on results to {date(c.as_of)}.</span>
+                      </li>
+                    );
+                  }),
+              )}
+            </ul>
+          </section>
+        )}
 
         <section className="small muted" style={{ lineHeight: 1.55 }}>
           <h2>How to read this</h2>

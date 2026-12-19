@@ -5,6 +5,7 @@ All notable changes. Dates are in IST.
 ## 0.3.0, 20 December 2026
 
 ### Added
+- **Leadership's calls.** Record a call on each manager (hire, shortlist, watch or not now) with the reason, from the leaderboard. Append-only with history, audited, visible to leadership only, and carried into the board report.
 - **AI summaries of a manager's reasoning.** Leadership and compliance pick a manager and get a short read of how they decide, what has worked, how disciplined their exits and overrides are, and questions for the next review. A manager can summarise their own journal. Works with Anthropic, OpenAI, Azure OpenAI, Google Gemini, or any OpenAI-compatible server you host (Ollama, vLLM), so journals need never leave your network. Off until an admin sets it up; **Test the connection** checks the settings.
 - Summaries are kept, append-only: the next reader sees the latest one at once, with who asked for it and when.
 - **Every secret in a vault.** The bundled OpenBao vault holds database passwords, signing secrets, the Keycloak admin password and the AI key. Services sign in with AppRole; `.env` holds settings only.
@@ -24,6 +25,7 @@ All notable changes. Dates are in IST.
 - Fresh clones on Windows broke the database start-up scripts; line endings are now fixed by `.gitattributes`.
 - The sign-in page no longer hangs while the demo loads its first year of data.
 - An old session after a switch to single sign-on showed a blank page; it now returns to sign-in. Signing out no longer asks twice.
+- Times late in the evening (IST) were dated the day before in a few places; timestamps are now dated in IST.
 - Leadership reading a manager's page saw "Compliance has a request for you"; it now says compliance is waiting on that manager.
 
 ## 0.2.0, 19 December 2026

@@ -80,7 +80,9 @@ export const tone = (v: number | null | undefined) =>
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 export function date(iso: string | null | undefined, withYear = true): string {
   if (!iso) return "—";
-  const [y, m, d] = iso.slice(0, 10).split("-").map(Number);
+  // A timestamp is dated in IST, not UTC: 2 am IST on the 20th is still the 19th in UTC.
+  const day = iso.length > 10 && iso.includes("T") ? new Date(iso).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }) : iso.slice(0, 10);
+  const [y, m, d] = day.split("-").map(Number);
   if (!y || !m || !d) return iso;
   return `${d} ${MONTHS[m - 1]}${withYear ? " " + y : ""}`;
 }

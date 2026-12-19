@@ -489,3 +489,15 @@ export interface SchemeInfo {
   name: string;
   benchmark: string;
 }
+
+export type CallKind = "hire" | "shortlist" | "watch" | "not_now";
+/** Leadership's call on a fund manager. Visible to leadership only. */
+export interface ManagerCall {
+  id: number;
+  call: CallKind;
+  reason: string;
+  as_of: string;
+  created_at: string;
+  /** "you", or the name of whoever in leadership made the call */
+  by: string | null;
+}
