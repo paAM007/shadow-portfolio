@@ -15,11 +15,12 @@ All notable changes. Dates are in IST.
 ### Changed
 - Every screen leads with a one-sentence verdict.
 - The section menu uses links, so sections open in a new tab; on a phone it scrolls sideways with a hint.
+- The app follows the system light or dark setting until someone picks a theme.
 - Keycloak 26.8. Container images are patched at build time and run as non-root with no package manager left in them.
 
 ### Fixed
 - 21 issues from a full end-to-end test (see the commit history for each).
-- Meets WCAG 2.1 AA on every page, in light and dark.
+- Meets WCAG 2.1 AA on every page, in light and dark (32 contrast, link and labelling issues fixed).
 - Fresh clones on Windows broke the database start-up scripts; line endings are now fixed by `.gitattributes`.
 - The sign-in page no longer hangs while the demo loads its first year of data.
 - An old session after a switch to single sign-on showed a blank page; it now returns to sign-in. Signing out no longer asks twice.

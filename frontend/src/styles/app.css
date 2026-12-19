@@ -153,7 +153,7 @@ input, textarea, select { font-family: inherit; font-size: 14.5px; }
 .nav-help { margin-top: auto; }
 .nav-h { font-size: 12.5px; color: var(--rail-muted); padding: 0 10px 4px; opacity: 0.85; }
 .side-nav a { display: flex; align-items: center; gap: 12px; width: 100%; padding: 9px 10px; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--rail-muted); font-size: 14.5px; font-weight: 500; text-align: left; white-space: nowrap; }
-.side-nav a:hover { background: var(--rail-2); color: var(--rail-ink); }
+.side-nav a:hover { background: var(--rail-2); color: var(--rail-ink); text-decoration: none; }
 .side-nav a[aria-current="page"] { background: var(--rail-2); color: #fff; font-weight: 600; box-shadow: inset 3px 0 0 var(--rail-accent); }
 .side-prog { padding: 12px 10px; font-size: 13px; color: var(--rail-muted); }
 .side-cap { font-size: 12.5px; color: var(--rail-muted); }
@@ -241,6 +241,8 @@ h1, h2, h3 { text-wrap: balance; }
 .seg button[aria-pressed="true"] { background: var(--seg-on); color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgba(20, 33, 61, 0.12); }
 .seg.buy button[aria-pressed="true"] { background: var(--good); color: #fff; }
 .seg.sell button[aria-pressed="true"] { background: var(--bad); color: #fff; }
+/* the dark theme's buy and sell colours are light, so they take dark text */
+:root[data-theme="dark"] .seg.buy button[aria-pressed="true"], :root[data-theme="dark"] .seg.sell button[aria-pressed="true"] { color: #0b1810; }
 .btn { min-height: 38px; padding: 0 16px; border-radius: var(--r-ctl); border: 1px solid var(--line-strong); background: var(--panel); color: var(--ink); font-size: 14px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: 8px; text-decoration: none; white-space: nowrap; }
 .btn:hover { background: var(--panel-3); color: var(--ink); text-decoration: none; }
 .btn-primary { background: var(--primary); border-color: var(--primary); color: var(--primary-ink); }
@@ -511,8 +513,8 @@ select.field { appearance: auto; }
   --seg: #eef3f0;
 }
 :root[data-brand="evergreen"][data-theme="dark"] {
-  --primary: #2f8a47;
-  --primary-hover: #38a154;
+  --primary: #2b8243;
+  --primary-hover: #26743c;
   --primary-ink: #ffffff;
   --bg: #0b1810;
   --rail: #07120b;

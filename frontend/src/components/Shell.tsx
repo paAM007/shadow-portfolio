@@ -4,7 +4,7 @@ import { signOut } from "../api/auth";
 import { useMe, useOps } from "../api/hooks";
 import type { CohortInfo, Me, PublicConfig } from "../api/types";
 import { initials } from "../lib/format";
-import { applyTheme, storedTheme, type Theme } from "../lib/theme";
+import { applyTheme, saveTheme, storedTheme, type Theme } from "../lib/theme";
 
 /** The real fund's line in saffron and its shadow in teal, offset below it. */
 export function Logo({ size = 28 }: { size?: number }) {
@@ -197,7 +197,11 @@ export function Shell({ cfg }: { cfg: PublicConfig }) {
           <div className="who">
             <span className="avatar" aria-hidden="true">{initials(m.name)}</span>
             <span className="wname"><b>{m.name}</b><span>{role}</span></span>
-            <button type="button" className="iconbtn" aria-label={theme === "dark" ? "Use the light theme" : "Use the dark theme"} title={theme === "dark" ? "Light theme" : "Dark theme"} onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>
+            <button type="button" className="iconbtn" aria-label={theme === "dark" ? "Use the light theme" : "Use the dark theme"} title={theme === "dark" ? "Light theme" : "Dark theme"} onClick={() => {
+                const next = theme === "dark" ? "light" : "dark";
+                saveTheme(next);
+                setTheme(next);
+              }}>
               <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
                 {theme === "dark" ? <path d="M12 4V2m0 20v-2m8-8h2M2 12h2m13.7-5.7l1.4-1.4M4.9 19.1l1.4-1.4m0-11.4L4.9 4.9m14.2 14.2l-1.4-1.4M12 7a5 5 0 100 10 5 5 0 000-10z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /> : <path d="M20 14.5A8 8 0 019.5 4 8 8 0 1020 14.5z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />}
               </svg>

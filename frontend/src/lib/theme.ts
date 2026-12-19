@@ -1,18 +1,24 @@
-// Colour theme: light (paper) by default, dark (ink navy) on request. Colours live in CSS variables;
+// Colour theme: the person's own choice, else their system setting, else light. Colours live in CSS variables;
 // charts read them at render time, and the app remounts its pages when the theme changes.
 export type Theme = "dark" | "light";
 const KEY = "shadowpf.theme";
 
 export function storedTheme(): Theme {
   try {
-    return localStorage.getItem(KEY) === "dark" ? "dark" : "light";
+    const t = localStorage.getItem(KEY);
+    if (t === "dark" || t === "light") return t;
   } catch {
-    return "light";
+    /* storage blocked: fall through to the system setting */
   }
+  return typeof window !== "undefined" && window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 }
 
 export function applyTheme(t: Theme) {
   document.documentElement.dataset.theme = t;
+}
+
+/** Remember a theme the person picked, so it wins over the system setting from then on. */
+export function saveTheme(t: Theme) {
   try {
     localStorage.setItem(KEY, t);
   } catch {
