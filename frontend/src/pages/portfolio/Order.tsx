@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { ApiError, api, post } from "../../api/client";
 import { useHoldings, useOrders } from "../../api/hooks";
 import type { CheckLine, Instrument, OrderCheck, OrderRow, Overview } from "../../api/types";
@@ -51,6 +52,7 @@ function InstrumentPicker({ value, onChange }: { value: Instrument | null; onCha
   const [text, setText] = useState("");
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
+  const refocus = useRef(false);
   const q = useDebounced(text.trim(), 200);
   const res = useQuery({
     queryKey: ["instruments", q],
@@ -71,7 +73,7 @@ function InstrumentPicker({ value, onChange }: { value: Instrument | null; onCha
           <b>{value.name}</b>
           <span className="small muted">, {value.symbol}, {CLASS_LABEL[value.asset_class] ?? value.asset_class}{value.last_price != null ? `, last ₹${plain(value.last_price, 2)}` : ""}</span>
         </span>
-        <button type="button" className="linkbtn" onClick={() => onChange(null)}>Change</button>
+        <button type="button" className="linkbtn" onClick={() => { refocus.current = true; onChange(null); }}>Change</button>
       </div>
     );
   }
@@ -79,6 +81,7 @@ function InstrumentPicker({ value, onChange }: { value: Instrument | null; onCha
     <div style={{ position: "relative" }}>
       <input
         id={`${id}-q`}
+        ref={(el) => { if (el && refocus.current) { refocus.current = false; el.focus(); } }}
         className="field"
         role="combobox"
         aria-expanded={open && list.length > 0}
@@ -248,8 +251,9 @@ function OpenOrders({ pid }: { pid: string }) {
                     <td className="l" title={o.reason || undefined}>
                       {live ? (
                         <span style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
-                          <span className="tag tag-neutral">{o.status === "open" ? "Open" : `Part filled ${o.sessions_tried}/${o.valid_sessions}`}</span>
-                          <button type="button" className="linkbtn" disabled={cancel.isPending} onClick={() => cancel.mutate(o.id)}>Cancel</button>
+                          <span className="tag tag-neutral" title={`Tried on ${o.sessions_tried} of ${o.valid_sessions} sessions`}>{o.status === "open" ? "Open" : `${filledPct(o)} filled, day ${o.sessions_tried} of ${o.valid_sessions}`}</span>
+                          <button type="button" className="linkbtn" disabled={cancel.isPending} aria-label={`Cancel the ${o.side} order for ${o.instrument}`}
+                            onClick={() => { if (window.confirm(`Cancel the ${o.side} order for ${o.instrument}? The part not yet filled will not trade. This is recorded in the audit trail.`)) cancel.mutate(o.id); }}>Cancel</button>
                         </span>
                       ) : (
                         <span className={`tag ${o.status === "filled" ? "tag-good" : o.status === "rejected" ? "tag-bad" : "tag-neutral"}`}>{o.status.charAt(0).toUpperCase() + o.status.slice(1).replace("_", " ")}</span>
@@ -266,6 +270,12 @@ function OpenOrders({ pid }: { pid: string }) {
   );
 }
 
+function filledPct(o: OrderRow): string {
+  const want = o.amount != null ? num(o.amount) : num(o.quantity ?? "0");
+  const got = o.amount != null ? num(o.filled_amount) : num(o.filled_quantity);
+  return want > 0 ? `${Math.min(99, Math.floor((got / want) * 100))}%` : "Part";
+}
+
 export function OrderTab({ pid, o }: { pid: string; o: Overview }) {
   const qc = useQueryClient();
   const holdings = useHoldings(pid);
@@ -280,11 +290,15 @@ export function OrderTab({ pid, o }: { pid: string; o: Overview }) {
   const [horizon, setHorizon] = useState("1_to_3y");
   const [exit, setExit] = useState("");
   const [override, setOverride] = useState("");
-  const [done, setDone] = useState<PlaceOut | null>(null);
+  const [done, setDone] = useState<(PlaceOut & { what: string }) | null>(null);
+  const doneRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (done) doneRef.current?.scrollIntoView({ block: "center", behavior: "smooth" }); }, [done]);
 
   const isDeriv = !!inst && DERIVATIVES.has(inst.asset_class);
-  const sizeNum = num(size.replace(/,/g, ""));
+  const sizeText = size.replace(/,/g, "").trim();
+  const sizeNum = /^\d*\.?\d+$/.test(sizeText) ? Number(sizeText) : NaN;
   const sizeOk = Number.isFinite(sizeNum) && sizeNum > 0;
+  const sizeBad = sizeText !== "" && !sizeOk;
   const amountRupees = mode === "amount" ? sizeNum * 1e7 : NaN; // amounts are typed in ₹ crore
   const req = useMemo(() => {
     if (!inst || !sizeOk || (isDeriv && !purpose)) return null;
@@ -312,7 +326,7 @@ export function OrderTab({ pid, o }: { pid: string; o: Overview }) {
   const place = useMutation({
     mutationFn: () => post<PlaceOut>(`/portfolios/${pid}/orders`, { ...req, journal: { thesis: thesis.trim(), conviction, horizon, exit_trigger: exit.trim(), override_reason: needsOverride ? override.trim() : null } }),
     onSuccess: (r) => {
-      setDone(r);
+      setDone({ ...r, what: `${side === "buy" ? "Buy" : "Sell"} ${mode === "amount" ? rupees(amountRupees) : `${plain(sizeNum, 0)} units`} of ${inst?.name ?? ""}` });
       setSize("");
       setThesis("");
       setExit("");
@@ -325,16 +339,10 @@ export function OrderTab({ pid, o }: { pid: string; o: Overview }) {
   const held = inst ? holdings.data?.rows.find((r) => r.id === inst.id) : undefined;
   const journalOk = thesis.trim().length >= MIN_THESIS && exit.trim().length >= MIN_EXIT && (!needsOverride || override.trim().length >= MIN_THESIS);
   const canPlace = !!req && fresh && !!preview.data && !blocked && journalOk && !place.isPending;
-  const why = !req ? "Pick an instrument and size" : !fresh || preview.isFetching ? "Checking…" : blocked || preview.error ? "Blocked by the pre-trade check" : !journalOk ? "Complete the journal" : "";
+  const why = sizeBad ? "Fix the size" : !req ? "Pick an instrument and size" : !fresh || preview.isFetching ? "Checking…" : blocked || preview.error ? "Blocked by the pre-trade check" : !journalOk ? "Complete the journal" : "";
 
   return (
     <div className="grid">
-      {done && (
-        <div className="s12 note note-good" role="status" style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "center" }}>
-          <span>Order placed for close {date(done.trade_date)}, journal sealed <span className="mono">{done.journal_hash.slice(0, 12)}…</span></span>
-          <button type="button" className="linkbtn" onClick={() => setDone(null)}>Dismiss</button>
-        </div>
-      )}
       <form
         className="s7"
         style={{ display: "grid", gap: 16, alignContent: "start" }}
@@ -343,20 +351,20 @@ export function OrderTab({ pid, o }: { pid: string; o: Overview }) {
           if (canPlace) place.mutate();
         }}
       >
-        <Panel title="What to trade" sub={`Fund size ${rupees(o.net_assets)}. ${o.portfolio.scheme.name} limits apply.`}>
+        <Panel title="What to trade" sub={`Your portfolio is ${rupees(o.net_assets)}. ${o.portfolio.scheme.name} limits apply.`}>
           <div style={{ display: "grid", gap: 14, marginTop: 14 }}>
             <div>
               <div className="label">Instrument</div>
               <InstrumentPicker value={inst} onChange={(i) => { setInst(i); setPurpose(""); setDone(null); }} />
-              {held && <div className="hint n">Held {plain(held.quantity, 0)}, {pct(held.weight, 2)} NAV{held.fund_weight != null ? `, fund ${pct(held.fund_weight, 2)}` : ""}</div>}
-              {inst && !held && <div className="hint">Not held</div>}
+              {held && <div className="hint n">You hold {plain(held.quantity, 0)} {inst && DERIVATIVES.has(inst.asset_class) ? "contracts" : inst?.asset_class === "equity" ? "shares" : "units"}, {pct(held.weight, 2)} of your portfolio{held.fund_weight != null ? `, fund ${pct(held.fund_weight, 2)}` : ""}</div>}
+              {inst && !held && <div className="hint">You do not hold this.</div>}
             </div>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 16, alignItems: "flex-end" }}>
               <div><div className="label" style={{ marginBottom: 6 }}>Side</div><Seg label="Side" className={side} value={side} onChange={setSide} options={[{ value: "buy", label: "Buy" }, { value: "sell", label: "Sell" }]} /></div>
               <div><div className="label" style={{ marginBottom: 6 }}>Size by</div><Seg label="Size by" value={mode} onChange={(m) => { setMode(m); setSize(""); }} options={[{ value: "amount", label: "Amount" }, { value: "quantity", label: isDeriv ? "Contracts" : "Quantity" }]} /></div>
               <label className="label" style={{ flex: "1 1 160px" }}>
                 {mode === "amount" ? "Amount, ₹ Cr" : `Quantity${inst && inst.lot_size > 1 ? ` (lot ${inst.lot_size})` : ""}`}
-                <input className="field n" inputMode="decimal" value={size} onChange={(e) => setSize(e.target.value)} placeholder={mode === "amount" ? "e.g. 25" : "e.g. 1000"} aria-describedby="size-hint" />
+                <input className="field n" inputMode="decimal" aria-invalid={sizeBad || undefined} value={size} onChange={(e) => setSize(e.target.value)} placeholder={mode === "amount" ? "e.g. 25" : "e.g. 1000"} aria-describedby="size-hint" />
               </label>
               <label className="label" style={{ width: 150 }}>
                 Valid for
@@ -366,7 +374,8 @@ export function OrderTab({ pid, o }: { pid: string; o: Overview }) {
               </label>
             </div>
             <div id="size-hint" className="hint n">
-              {mode === "amount" && sizeOk ? `${rupees(amountRupees)}, ${pct(amountRupees / num(o.net_assets), 2)} of NAV` : "Unfilled size carries over until the order expires."}
+              {sizeBad ? <span className="neg">Enter a positive number{mode === "amount" ? " of crore, such as 25 or 2.5" : ", such as 1000"}.</span>
+                : mode === "amount" && sizeOk ? `${rupees(amountRupees)}, ${pct(amountRupees / num(o.net_assets), 2)} of your portfolio` : "Unfilled size carries over until the order expires."}
             </div>
             {isDeriv && (
               <fieldset style={{ border: 0, padding: 0, margin: 0 }}>
@@ -422,6 +431,12 @@ export function OrderTab({ pid, o }: { pid: string; o: Overview }) {
             {place.isPending ? "Placing" : `Place ${side} order`}
           </button>
         </div>
+        {done && (
+          <div ref={doneRef} className="note note-good" role="status" style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
+            <span><b>Order placed.</b> {done.what}, at the close on {date(done.trade_date)}. Journal entry sealed. <Link to={`/p/${pid}/journal`}>Open the journal</Link></span>
+            <button type="button" className="linkbtn" onClick={() => setDone(null)}>Dismiss</button>
+          </div>
+        )}
         {place.error && (
           <div className="note note-bad" role="alert">
             {problemsOf(place.error)?.problems.length ? <ul style={{ margin: 0, paddingLeft: 18 }}>{problemsOf(place.error)!.problems.map((x) => <li key={x}>{x}</li>)}</ul> : (place.error as Error).message}

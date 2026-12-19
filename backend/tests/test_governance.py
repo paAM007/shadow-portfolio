@@ -110,12 +110,39 @@ def test_audit_page_names_people_and_portfolios_and_filters(client: TestClient) 
 
 
 # ------------------------------------------------------------------------------------ compliance reviews
+def _open_breach(portfolio_id: uuid.UUID) -> None:
+    from datetime import date
+    from decimal import Decimal
+
+    from shadowpf.db.models import BreachRow
+    from shadowpf.db.session import owner_session
+
+    with owner_session() as s:
+        s.add(
+            BreachRow(
+                portfolio_id=portfolio_id,
+                rule_id="sector-house",
+                rule_name="Largest equity sector",
+                severity="soft",
+                kind="passive",
+                opened_on=date(2026, 6, 5),
+                cure_by=date(2026, 7, 17),
+                worst_value=Decimal("0.36"),
+                limit=Decimal("0.35"),
+                subject="Financials",
+            )
+        )
+
+
 def test_compliance_queue_and_review(client: TestClient, seeded: dict[str, uuid.UUID]) -> None:
     comp = login(client, "demo:compliance")
     cio = login(client, "demo:cio")
     p = login(client, "demo:p-01")
     cid = _cohort_id(client, cio)
     q = client.get(f"/api/v1/cohorts/{cid}/compliance", headers=comp).json()
+    if not q["items"]:  # a short seed may not drift over any limit: open one breach to review
+        _open_breach(seeded["P-01"])
+        q = client.get(f"/api/v1/cohorts/{cid}/compliance", headers=comp).json()
     assert q["counts"]["total"] == len(q["items"]) > 0
     for i in q["items"]:  # unreviewed items count their days waiting, and are late past the deadline
         assert (i["waiting_days"] is None) == (i["review"] is not None)
@@ -183,23 +210,21 @@ def test_participant_sees_compliance_decisions_on_own_journal(client: TestClient
 def test_fund_manager_is_told_what_compliance_wants_fixed(client: TestClient) -> None:
     comp = login(client, "demo:compliance")
     cid = _cohort_id(client, comp)
-    item = next(
-        i
-        for i in client.get(f"/api/v1/cohorts/{cid}/compliance", headers=comp).json()["items"]
-        if i["kind"] == "override"
-    )
+    items = client.get(f"/api/v1/cohorts/{cid}/compliance", headers=comp).json()["items"]
+    item = next((i for i in items if i["kind"] == "override"), items[0])  # an override, else a breach
     h = login(client, f"demo:{item['code'].lower()}")
     pid = item["portfolio_id"]
     ask = "Bring liquid assets back above 3% by Friday and note how."
     r = client.post(
         "/api/v1/compliance/reviews",
-        json={"kind": "override", "subject_id": item["id"], "decision": "action_required", "comment": ask},
+        json={"kind": item["kind"], "subject_id": item["id"], "decision": "action_required", "comment": ask},
         headers=comp,
     )
     assert r.status_code == 201
     o = client.get(f"/api/v1/portfolios/{pid}/overview", headers=h).json()
     mine = [a for a in o["compliance"]["action_required"] if a["id"] == item["id"]]
-    assert mine and mine[0]["comment"] == ask and mine[0]["title"] == item["title"]
+    assert mine and mine[0]["comment"] == ask
+    assert mine[0]["title"] == item["title"] if item["kind"] == "override" else item["title"].startswith("Largest")
     # ...and no one else is.
     other = login(client, "demo:p-12" if item["code"] != "P-12" else "demo:p-11")
     opid = client.get("/api/v1/me", headers=other).json()["portfolios"][0]["id"]

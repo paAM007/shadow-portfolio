@@ -302,7 +302,9 @@ function Attention({ cid, shadow, pending, late, openBreaches }: { cid: string; 
 }
 
 export function ReviewPage() {
-  const { cid = "", view = "overview" } = useParams();
+  const params = useParams();
+  const cid = params.cid ?? "";
+  const view = params.view === "leaderboard" || params.view === "breaches" ? params.view : "overview";
   const me = useMe();
   const isReviewer = !!me.data?.roles.includes("reviewer" as never);
   const [vs, setVs] = useState<"fund" | "benchmark">("fund");
@@ -386,7 +388,7 @@ export function ReviewPage() {
             <Kpi label="Real fund" value={fund ? pct(fund.total_return, 2, true) : "—"} sub={fund ? `Sharpe ${ratio(fund.sharpe)}` : undefined} />
             <Kpi label="Best information ratio" value={shadow.length ? ratio(Math.max(...shadow.map((r) => r.information_ratio))) : "—"} sub={shadow.length ? who(shadow.reduce((a, b) => (b.information_ratio > a.information_ratio ? b : a))) : undefined} />
             <Kpi label="Fund size" value={fund?.net_assets ? crore(fund.net_assets, 0) : "—"} info="Every shadow portfolio receives the real fund's daily subscriptions and redemptions." />
-            <Kpi accent={shadow.some((r) => r.open_breaches) ? "warn" : undefined} label="Open breaches" value={shadow.reduce((t, r) => t + r.open_breaches, 0)} sub={`${shadow.reduce((t, r) => t + r.breaches, 0)} in total`} />
+            <Kpi accent={shadow.some((r) => r.open_breaches) ? "warn" : undefined} label="Open breaches" value={shadow.reduce((t, r) => t + r.open_breaches, 0)} sub={`${shadow.reduce((t, r) => t + r.breaches, 0)} since the start`} />
           </div>
           )}
         </div>

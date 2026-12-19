@@ -124,6 +124,25 @@ def reserved_cash(s: Session, portfolio_id: uuid.UUID) -> Decimal:
     return sum(((r.amount or Decimal(0)) - r.filled_amount for r in pending), Decimal(0))
 
 
+def committed_sell(s: Session, portfolio_id: uuid.UUID, instrument_id: str, price: Decimal) -> Decimal:
+    """Units of this instrument still to be sold by working sell orders (amount orders at today's price)."""
+    pending = s.scalars(
+        select(OrderRow).where(
+            OrderRow.portfolio_id == portfolio_id,
+            OrderRow.status.in_([st.value for st in ACTIVE]),
+            OrderRow.side == "sell",
+            OrderRow.instrument_id == instrument_id,
+        )
+    )
+    total = Decimal(0)
+    for r in pending:
+        if r.quantity is not None:
+            total += max(r.quantity - r.filled_quantity, Decimal(0))
+        elif price > 0:
+            total += max((r.amount or Decimal(0)) - r.filled_amount, Decimal(0)) / price
+    return total
+
+
 @dataclass(frozen=True)
 class Placed:
     order: OrderRow
@@ -167,10 +186,20 @@ def preview(
         )
     except ValueError as exc:
         raise OrderError(str(exc)) from exc
-    # Pending orders already reserve cash: include them so two orders cannot spend the same rupee.
-    adj = state.copy()
-    adj.cash -= reserved_cash(s, portfolio.id)
-    return check_order(config, adj, m, order, day.on), trade_date, state, m
+    # Working orders already reserve cash and shares, so two orders cannot spend the same rupee or
+    # sell the same share. They count in the checks, not in today's weights.
+    lb = m.last_bar(req.instrument_id, day.on)
+    price = lb[1].close if lb else Decimal(0)
+    check = check_order(
+        config,
+        state,
+        m,
+        order,
+        day.on,
+        reserved_cash=reserved_cash(s, portfolio.id),
+        committed_sell=committed_sell(s, portfolio.id, req.instrument_id, price),
+    )
+    return check, trade_date, state, m
 
 
 def _summary(check: OrderCheck) -> str:

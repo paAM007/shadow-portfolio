@@ -48,7 +48,7 @@ from .ledger import (
 )
 from .liquidity import LiquidityParams, liquid_assets
 from .market import MarketData
-from .money import ZERO, D, nav, rupees, safe_div, units
+from .money import CRORE, ZERO, D, nav, rupees, safe_div, units
 from .orders import Fill, Order, OrderStatus
 from .portfolio import PlanState, PortfolioState, Position, Settlement, SettlementKind
 from .rules import EvalContext, PreTradeCheck, RulePack, RuleResult, Status, pre_trade
@@ -392,7 +392,7 @@ def validate_shape(order: Order, inst: Instrument, state: PortfolioState, config
         if held <= 0:
             problems.append("You do not hold this security; mutual funds cannot short-sell.")
         elif order.quantity is not None and order.quantity > held:
-            problems.append(f"You hold {held}; you cannot sell {order.quantity}.")
+            problems.append(f"You hold {_count(held)}; you cannot sell {_count(order.quantity)}.")
     if inst.expiry is not None and inst.expiry < state.as_of:
         problems.append("This contract has expired.")
     if inst.maturity is not None and inst.maturity <= state.as_of:
@@ -400,10 +400,40 @@ def validate_shape(order: Order, inst: Instrument, state: PortfolioState, config
     return problems
 
 
+def _count(q: Decimal) -> str:
+    """A whole count in the Indian grouping used on screen: 10,88,38,000."""
+    n = int(q)
+    s = str(abs(n))
+    head, tail = s[:-3], s[-3:]
+    groups: list[str] = []
+    while len(head) > 2:
+        groups.insert(0, head[-2:])
+        head = head[:-2]
+    if head:
+        groups.insert(0, head)
+    return ("-" if n < 0 else "") + ",".join([*groups, tail])
+
+
+def _crore(value: Decimal) -> str:
+    return f"₹{value / CRORE:,.2f} Cr"
+
+
 def check_order(
-    config: SchemeConfig, state: PortfolioState, market: MarketData, order: Order, as_of: date
+    config: SchemeConfig,
+    state: PortfolioState,
+    market: MarketData,
+    order: Order,
+    as_of: date,
+    *,
+    reserved_cash: Decimal = ZERO,
+    committed_sell: Decimal = ZERO,
 ) -> OrderCheck:
-    """Estimate the fill at the latest price and run every limit before and after."""
+    """Estimate the fill at the latest price and run every limit before and after.
+
+    ``reserved_cash`` is cash already earmarked by working buy orders and ``committed_sell`` the units
+    already in working sell orders for this instrument, so two orders cannot spend the same rupee or
+    sell the same share.
+    """
     inst = market.instruments[order.instrument_id]
     problems = validate_shape(order, inst, state, config)
     if inst.asset_class is AssetClass.STOCK_OPTION and order.purpose is DerivativePurpose.COVERED_CALL:
@@ -425,6 +455,20 @@ def check_order(
         qty = round_to_lot((order.amount or ZERO) / uv, max(1, inst.lot_size))
     if qty <= 0:
         problems.append("The amount is too small to buy one lot at the latest price.")
+    if order.side is Side.SELL and not inst.is_derivative:
+        held = state.quantity(inst.id)
+        free = max(held - committed_sell, ZERO)
+        if held > 0 and qty > free and not any("cannot sell" in p for p in problems):
+            if committed_sell > 0:
+                problems.append(
+                    f"You hold {_count(held)}, and {_count(min(committed_sell, held))} are already in open sell "
+                    f"orders. You can sell at most {_count(free)} more (about {_crore(free * uv)})."
+                )
+            else:
+                problems.append(f"You hold {_count(held)} (about {_crore(held * uv)}); you cannot sell {_count(qty)}.")
+        qty_for_impact = min(qty, max(held, ZERO))
+    else:
+        qty_for_impact = qty
     gross = qty * uv
     costs = config.costs.charges(inst, order.side, gross)
     adv = market.average_daily_volume(inst.id, market.next_trading_day(as_of), config.execution.adv_window)
@@ -432,13 +476,15 @@ def check_order(
 
     before_val = value_portfolio(state, market, as_of)
     after_state = state.copy()
-    if qty > 0:
+    hypo_gross = qty_for_impact * uv
+    hypo_costs = costs if qty_for_impact == qty else config.costs.charges(inst, order.side, hypo_gross)
+    if qty_for_impact > 0:
         hypo = Order(
             id="__check__",
             instrument_id=inst.id,
             side=order.side,
             trade_date=as_of,
-            quantity=qty,
+            quantity=qty_for_impact,
             purpose=order.purpose,
         )
         fill = Fill(
@@ -447,13 +493,13 @@ def check_order(
             trade_date=as_of,
             settle_date=as_of,
             side=order.side,
-            quantity=qty,
+            quantity=qty_for_impact,
             reference_price=price,
             price=price,
             fx=fx,
-            gross_value=gross,
+            gross_value=hypo_gross,
             accrued_interest=ZERO,
-            costs=costs,
+            costs=hypo_costs,
             impact_bps=ZERO,
         )
         apply_fill(after_state, inst, fill)
@@ -468,11 +514,12 @@ def check_order(
             after_state.cash
             + after_state.quantity(config.treps_id)
             + sum((x.amount for x in after_state.settlements), ZERO)
+            - reserved_cash
         )
         if future_cash < ZERO:
             problems.append(
-                f"Not enough cash: this order would leave the scheme ₹{rupees(-future_cash):,} short after "
-                "settlements. Sell something or redeem money market holdings first."
+                f"Not enough cash: this order would leave the scheme {_crore(-future_cash)} short once open "
+                "orders and settlements are counted. Sell something or redeem money market holdings first."
             )
 
     ctx_b = EvalContext(before_val, market, config.liquidity, config.amc)

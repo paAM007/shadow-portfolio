@@ -364,3 +364,30 @@ def test_cash_sweep_keeps_buffer_and_lends_rest_in_treps(config, state, market):
         orders=[Order(id="S1", instrument_id=ALPHA, side=Side.BUY, trade_date=d1, quantity=D(1000))],
     )[0]
     assert plain.navs == r0.navs
+
+
+def test_sell_by_amount_cannot_exceed_holding(config, state, market):
+    held = state.quantity(ALPHA)
+    price = market.last_bar(ALPHA, START)[1].close
+    o = Order(id="O9", instrument_id=ALPHA, side=Side.SELL, trade_date=START, amount=held * price * 3)
+    chk = check_order(config, state, market, o, START)
+    assert chk.blocked and any("cannot sell" in p for p in chk.problems)
+    # the impact shows the most that could be sold, never a negative weight
+    assert all(line.after >= 0 for line in chk.impact)
+
+
+def test_shares_in_open_sell_orders_are_not_sold_twice(config, state, market):
+    held = state.quantity(ALPHA)
+    o = Order(id="O10", instrument_id=ALPHA, side=Side.SELL, trade_date=START, quantity=held / 2 + 100)
+    assert not check_order(config, state, market, o, START).blocked
+    chk = check_order(config, state, market, o, START, committed_sell=held / 2)
+    assert chk.blocked and any("open sell orders" in p for p in chk.problems)
+
+
+def test_reserved_cash_counts_in_the_cash_check_not_the_weights(config, state, market):
+    o = Order(id="O11", instrument_id=DELTA, side=Side.BUY, trade_date=START, amount=D(1) * CRORE)
+    free = check_order(config, state, market, o, START)
+    tight = check_order(config, state, market, o, START, reserved_cash=state.cash * 2)
+    assert not any("Not enough cash" in p for p in free.problems)
+    assert any("Not enough cash" in p for p in tight.problems)
+    assert free.impact[0].before == tight.impact[0].before

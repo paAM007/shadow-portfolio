@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Link } from "react-router-dom";
 import { ApiError } from "../api/client";
 
 /** A small "i" that shows an explanation on hover or keyboard focus, so screens stay short. */
@@ -85,6 +86,7 @@ export function ErrorBox({ error }: { error: unknown }) {
   return (
     <div className="note note-bad" role="alert">
       {msg}
+      {error instanceof ApiError && (error.status === 404 || error.status === 403) && <> <Link to="/">Go to your home page</Link></>}
     </div>
   );
 }

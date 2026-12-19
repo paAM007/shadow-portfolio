@@ -32,7 +32,7 @@ type Show = "pending" | "followup" | "all";
 type Kind = "all" | "override" | "breach";
 const MIN_COMMENT = 10;
 
-function Decide({ item, onDone }: { item: ComplianceItem; onDone: () => void }) {
+function Decide({ item, onDone }: { item: ComplianceItem; onDone: (decision: Decision) => void }) {
   const [decision, setDecision] = useState<Decision | null>(null);
   const [comment, setComment] = useState("");
   const qc = useQueryClient();
@@ -41,7 +41,7 @@ function Decide({ item, onDone }: { item: ComplianceItem; onDone: () => void }) 
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["c"] });
       void qc.invalidateQueries({ queryKey: ["p"] });
-      onDone();
+      if (decision) onDone(decision);
     },
   });
   const ok = decision !== null && comment.trim().length >= MIN_COMMENT;
@@ -74,7 +74,7 @@ function Decide({ item, onDone }: { item: ComplianceItem; onDone: () => void }) 
   );
 }
 
-function Item({ item, canDecide }: { item: ComplianceItem; canDecide: boolean }) {
+function Item({ item, canDecide, onDecided }: { item: ComplianceItem; canDecide: boolean; onDecided: (msg: string) => void }) {
   const [open, setOpen] = useState(false);
   const r = item.review;
   const brief: ReviewBrief = r ? { decision: r.decision, comment: r.comment, reviewer: r.reviewer, at: r.at } : { decision: "pending" };
@@ -135,7 +135,7 @@ function Item({ item, canDecide }: { item: ComplianceItem; canDecide: boolean })
               </ol>
             </div>
           )}
-          {canDecide && <Decide item={item} onDone={() => setOpen(false)} />}
+          {canDecide && <Decide item={item} onDone={(d) => { setOpen(false); onDecided(`${DECISION_LABEL[d]}: ${item.title}, ${item.code}. Recorded and sealed in the audit trail.`); }} />}
         </div>
       )}
     </li>
@@ -149,6 +149,7 @@ export function CompliancePage() {
   const canDecide = !!me.data?.roles.includes("compliance");
   const [show, setShow] = useState<Show>("pending");
   const [kind, setKind] = useState<Kind>("all");
+  const [recorded, setRecorded] = useState<string | null>(null);
   const cohort = me.data?.cohorts.find((c) => c.id === cid);
 
   const items = useMemo(() => (q.data?.items ?? []).filter((i) => {
@@ -156,7 +157,8 @@ export function CompliancePage() {
     if (show === "pending") return !i.review;
     if (show === "followup") return i.overdue || i.late || (!!i.review && i.review.decision !== "accepted");
     return true;
-  }), [q.data, show, kind]);
+  // late first, then the longest waiting, then the newest
+  }).sort((a, b) => Number(b.late) - Number(a.late) || (b.waiting_days ?? -1) - (a.waiting_days ?? -1) || b.on.localeCompare(a.on)), [q.data, show, kind]);
 
   if (q.isLoading) return <div className="page"><Loading /></div>;
   if (q.error || !q.data) return <div className="page"><ErrorBox error={q.error} /></div>;
@@ -171,7 +173,7 @@ export function CompliancePage() {
               ? "Nothing is waiting for a decision."
               : `${c.pending} ${c.pending === 1 ? "decision is" : "decisions are"} waiting${c.late ? `, ${c.late} past the ${q.data.sla_days}-day deadline` : ""}.`}
           </h1>
-          <Meta items={[`results to ${date(q.data.as_of)}`, `decisions are due within ${q.data.sla_days} days`]} />
+          <Meta items={[`Results to ${date(q.data.as_of)}`, `decisions are due within ${q.data.sla_days} days`]} />
           <div className="kpis" style={{ paddingBottom: 18 }}>
             <Kpi label="Waiting" value={c.pending} sub={`${c.pending_overrides} override${c.pending_overrides === 1 ? "" : "s"}, ${c.pending_breaches} breach${c.pending_breaches === 1 ? "" : "es"}`} info="Every house-limit override and every limit breach needs a recorded decision." />
             <Kpi accent={c.late ? "bad" : "good"} label="Late" value={c.late} subClass={c.late ? "neg" : "pos"} sub={`over ${q.data.sla_days} days`} />
@@ -185,6 +187,12 @@ export function CompliancePage() {
       <main className="page">
         {canDecide && <Welcome kind="compliance" />}
         {!canDecide && <div className="note note-info" style={{ marginTop: 0, marginBottom: 16 }}>Read only: only the compliance team can record them.</div>}
+        {recorded && (
+          <div className="note note-good" role="status" style={{ marginTop: 0, marginBottom: 16, display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+            <span>{recorded}</span>
+            <button type="button" className="linkbtn" onClick={() => setRecorded(null)}>Dismiss</button>
+          </div>
+        )}
         <Panel
           flush
           title="Queue"
@@ -198,7 +206,7 @@ export function CompliancePage() {
           {items.length === 0 ? (
             <div className="empty">{show === "pending" ? "Nothing is waiting for a decision." : "Nothing to show."}</div>
           ) : (
-            <ul className="items">{items.map((i) => <Item key={`${i.kind}-${i.id}`} item={i} canDecide={canDecide} />)}</ul>
+            <ul className="items">{items.map((i) => <Item key={`${i.kind}-${i.id}`} item={i} canDecide={canDecide} onDecided={setRecorded} />)}</ul>
           )}
         </Panel>
       </main>

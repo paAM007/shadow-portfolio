@@ -377,11 +377,11 @@ select.field { appearance: auto; }
   .picker { padding: 28px 24px; max-height: none; }
 }
 @media (max-width: 760px) {
-  .app { grid-template-columns: 1fr; background: none; }
+  .app { grid-template-columns: minmax(0, 1fr); background: none; }
   .side { position: sticky; top: 0; z-index: 30; height: auto; flex-direction: row; align-items: center; padding: 8px 10px; gap: 4px; }
   .brand { padding: 0 4px 0 0; }
-  .side-nav { flex-direction: row; flex: 1; overflow-x: auto; overflow-y: hidden; gap: 2px; scrollbar-width: none; }
-  .nav-group { display: flex; gap: 2px; }
+  .side-nav { flex-direction: row; flex: 1; min-width: 0; overflow-x: auto; overflow-y: hidden; gap: 2px; scrollbar-width: none; }
+  .nav-group { display: flex; gap: 2px; flex: none; }
   .nav-help { margin-top: 0; }
   .side-nav button { width: auto; padding: 8px 10px; gap: 6px; font-size: 13.5px; }
   .side-nav button span { display: inline; }
@@ -504,6 +504,9 @@ select.field { appearance: auto; }
   --seg: #eef3f0;
 }
 :root[data-brand="evergreen"][data-theme="dark"] {
+  --primary: #2f8a47;
+  --primary-hover: #38a154;
+  --primary-ink: #ffffff;
   --bg: #0b1810;
   --rail: #07120b;
   --rail-2: #143221;
@@ -558,4 +561,18 @@ select.field { appearance: auto; }
   .page { padding: 20px 28px 56px; }
   .t th, .t td { padding: 8px 6px; font-size: 13px; }
   .sheet { padding: 28px 24px; }
+}
+
+/* ---------- six figures sit in two rows of three, not four and two ---------- */
+@media (min-width: 761px) and (max-width: 1600px) {
+  .kpis:has(> .kpi:nth-child(6):last-child) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .kpis:has(> .kpi:nth-child(6):last-child) > .kpi:nth-child(4) { border-left: 0; }
+  .kpis:has(> .kpi:nth-child(6):last-child) > .kpi:nth-child(n + 4) { border-top: 1px solid var(--line-soft); }
+}
+
+/* ---------- grid cells never grow past the page; on phones wide tables scroll inside their panel ---------- */
+.grid > * { min-width: 0; }
+@media (max-width: 760px) {
+  .t td.l, .t tbody th, .t .wrap { overflow-wrap: break-word; }
+  .t tbody th { min-width: 12ch; }
 }
