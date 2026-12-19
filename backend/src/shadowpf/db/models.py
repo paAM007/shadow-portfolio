@@ -56,6 +56,9 @@ class User(Base):
     name: Mapped[str] = mapped_column(String(200))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The identity provider's session (``sid``, else ``auth_time``, else the token's ``iat``) last seen,
+    # so each new sign-in is written to the audit log once rather than on every request.
+    last_session: Mapped[str | None] = mapped_column(String(128))
 
 
 class RoleAssignment(Base):
@@ -312,6 +315,22 @@ class BreachRow(Base):
     limit: Mapped[Decimal] = mapped_column(Numeric(18, 10))
     subject: Mapped[str] = mapped_column(String(200), default="")
     note: Mapped[str] = mapped_column(Text, default="")
+
+
+class ComplianceReview(Base):
+    """Compliance's recorded decision on a limit override or a breach. Append-only: a later review of
+    the same item supersedes an earlier one, and both stay on record."""
+
+    __tablename__ = "compliance_reviews"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    portfolio_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("portfolios.id"), index=True)
+    subject_kind: Mapped[str] = mapped_column(String(20))  # override | breach
+    subject_id: Mapped[str] = mapped_column(String(40))  # journal entry id | breach id
+    decision: Mapped[str] = mapped_column(String(20))  # accepted | action_required | escalated
+    comment: Mapped[str] = mapped_column(Text)
+    reviewer_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    __table_args__ = (Index("ix_compliance_reviews_subject", "subject_kind", "subject_id"),)
 
 
 # ------------------------------------------------------------------------- audit and jobs

@@ -12,7 +12,7 @@ from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field, model_validator
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
 from shadowpf.db.models import Cohort, Portfolio, RoleAssignment, Scheme, User
@@ -50,7 +50,7 @@ def users(_: AdminDep) -> list[dict[str, Any]]:
 class UserIn(BaseModel):
     subject: str = Field(min_length=1, max_length=255, description="The identity provider's subject (sub) claim")
     name: str = Field(min_length=1, max_length=200)
-    email: str | None = Field(default=None, max_length=320)
+    email: str | None = Field(default=None, max_length=320, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
     roles: list[Role] = Field(default_factory=list)
 
 
@@ -113,6 +113,76 @@ def revoke_role(user_id: uuid.UUID, role: str, request: Request, admin: AdminDep
     return {"status": "revoked"}
 
 
+@router.get("/schemes")
+def schemes(_: AdminDep) -> list[dict[str, Any]]:
+    """Schemes loaded by the operator, that a programme can shadow."""
+    with owner_session() as s:
+        return [
+            {"id": sc.id, "name": sc.name, "benchmark": sc.benchmark}
+            for sc in s.scalars(select(Scheme).order_by(Scheme.name))
+        ]
+
+
+def _cohort_json(c: Cohort, participants: int) -> dict[str, Any]:
+    return {
+        "id": c.id,
+        "name": c.name,
+        "scheme_id": c.scheme_id,
+        "status": c.status,
+        "start_date": c.start_date,
+        "end_date": c.end_date,
+        "start_mode": c.start_mode,
+        "last_run_date": c.last_run_date,
+        "real_fund_visibility": c.real_fund_visibility,
+        "reviewer_visibility": c.reviewer_visibility,
+        "participants": participants,
+    }
+
+
+@router.get("/cohorts")
+def cohorts(_: AdminDep) -> list[dict[str, Any]]:
+    with owner_session() as s:
+        counts = dict(
+            s.execute(
+                select(Portfolio.cohort_id, func.count())
+                .where(Portfolio.kind == "shadow")
+                .group_by(Portfolio.cohort_id)
+            ).all()
+        )
+        return [
+            _cohort_json(c, counts.get(c.id, 0)) for c in s.scalars(select(Cohort).order_by(Cohort.start_date.desc()))
+        ]
+
+
+@router.get("/cohorts/{cohort_id}")
+def cohort_detail(cohort_id: uuid.UUID, _: AdminDep) -> dict[str, Any]:
+    """A programme and who is in it. Admins see people and set-up, never results."""
+    with owner_session() as s:
+        c = s.get(Cohort, cohort_id)
+        if c is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Programme not found.")
+        rows = s.execute(
+            select(Portfolio, User)
+            .join(User, User.id == Portfolio.owner_id)
+            .where(Portfolio.cohort_id == c.id, Portfolio.kind == "shadow")
+            .order_by(Portfolio.code)
+        ).all()
+        return _cohort_json(c, len(rows)) | {
+            "portfolios": [
+                {
+                    "id": p.id,
+                    "code": p.code,
+                    "display_name": p.display_name,
+                    "user_id": u.id,
+                    "name": u.name,
+                    "email": u.email,
+                    "last_seen_at": u.last_seen_at,
+                }
+                for p, u in rows
+            ]
+        }
+
+
 class CohortIn(BaseModel):
     scheme_id: str = Field(min_length=1, max_length=80)
     name: str = Field(min_length=3, max_length=200)
@@ -156,6 +226,8 @@ def update_cohort(cohort_id: uuid.UUID, body: CohortPatch, request: Request, adm
         c = s.get(Cohort, cohort_id)
         if c is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Programme not found.")
+        if c.status == "closed":
+            raise HTTPException(status.HTTP_409_CONFLICT, "This programme is closed; its settings are final.")
         before = {k: getattr(c, k) for k in changes}
         for k, v in changes.items():
             setattr(c, k, v)

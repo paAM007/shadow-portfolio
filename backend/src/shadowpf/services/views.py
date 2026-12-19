@@ -37,6 +37,8 @@ from shadowpf.domain.analytics import compute_metrics, turnover_ratio
 from shadowpf.domain.attribution import AttributionResult, DaySegments, link
 from shadowpf.domain.journal import DecisionOutcome, conviction_is_informative, hit_rate_by_conviction
 
+from .compliance import reviews_for_portfolio
+
 BENCHMARK_LABEL = "Nifty 500 TRI"
 
 
@@ -293,7 +295,11 @@ def holdings(s: Session, p: Portfolio, cohort: Cohort, upto: date, compare: bool
 
 
 def fund_mix(s: Session, cohort: Cohort, upto: date) -> dict[str, Any] | None:
-    """The real fund's published asset mix (no stock names): what ``real_fund_visibility = mix`` allows."""
+    """The real fund's asset mix (no stock names): what ``real_fund_visibility = mix`` allows.
+
+    Between monthly disclosures the mix is an estimate: the last disclosed book moved with market prices.
+    ``disclosure`` says which disclosure it starts from, so the screen can say so.
+    """
     row = s.execute(
         select(RealFundDayRow.on, RealFundDayRow.mix)
         .where(RealFundDayRow.scheme_id == cohort.scheme_id, RealFundDayRow.on <= upto)
@@ -302,7 +308,10 @@ def fund_mix(s: Session, cohort: Cohort, upto: date) -> dict[str, Any] | None:
     ).first()
     if row is None or not row[1]:
         return None
-    return {"as_of": row[0], "buckets": row[1]}
+    mix = row[1]
+    if "buckets" in mix:  # {"buckets": {...}, "disclosure": "YYYY-MM-DD"}
+        return {"as_of": row[0], "buckets": mix["buckets"], "disclosure": mix.get("disclosure")}
+    return {"as_of": row[0], "buckets": mix, "disclosure": None}
 
 
 def limits(s: Session, p: Portfolio, upto: date) -> dict[str, Any]:
@@ -312,11 +321,19 @@ def limits(s: Session, p: Portfolio, upto: date) -> dict[str, Any]:
         .where(BreachRow.portfolio_id == p.id, BreachRow.opened_on <= upto)
         .order_by(BreachRow.opened_on.desc())
     ).all()
+    reviews = reviews_for_portfolio(s, p.id)
     return {
         "as_of": day.on if day else None,
         "rules": day.rule_results if day else [],
-        "breaches": [_breach_json(b) for b in breaches],
+        "breaches": [_breach_json(b) | {"compliance": _review_brief(reviews.get(f"breach:{b.id}"))} for b in breaches],
     }
+
+
+def _review_brief(r: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Compliance's latest decision on an item, without its history."""
+    if r is None:
+        return {"decision": "pending"}
+    return {"decision": r["decision"], "comment": r["comment"], "at": r["at"], "reviewer": r["reviewer"]}
 
 
 def _breach_json(b: BreachRow) -> dict[str, Any]:
@@ -440,6 +457,7 @@ def journal(s: Session, p: Portfolio, upto: date, limit: int, offset: int = 0) -
                 {"id": n.id, "kind": n.kind, "text": n.text, "outcome": n.outcome, "created_at": n.created_at}
             )
     scores = decision_scores(s, p, upto, entries)
+    reviews = reviews_for_portfolio(s, p.id)
     status = (
         dict(
             s.execute(select(OrderRow.id, OrderRow.status).where(OrderRow.id.in_([e.order_id for e in entries]))).all()
@@ -467,6 +485,7 @@ def journal(s: Session, p: Portfolio, upto: date, limit: int, offset: int = 0) -
                 "hash": e.hash,
                 "since_entry": scores.get(e.id),
                 "notes": notes.get(e.id, []),
+                "compliance": _review_brief(reviews.get(f"override:{e.id}")) if e.override_reason else None,
             }
             for e in entries
         ],
@@ -542,7 +561,26 @@ def decision_scores(
 
 
 # ------------------------------------------------------------------------------------ programme review
-def leaderboard(s: Session, cohort: Cohort, upto: date, vs: str) -> dict[str, Any]:
+RANK_KEYS = {
+    "return": "total_return",
+    "excess": "excess_return",
+    "information_ratio": "information_ratio",
+    "sharpe": "sharpe",
+}
+
+
+def verdict(ci_low: float | None, ci_high: float | None) -> str:
+    """What the 90% range says about skill: clearly ahead, clearly behind, or not yet distinguishable from luck."""
+    if ci_low is None or ci_high is None:
+        return "too_early"
+    if ci_low > 0:
+        return "ahead"
+    if ci_high < 0:
+        return "behind"
+    return "inconclusive"
+
+
+def leaderboard(s: Session, cohort: Cohort, upto: date, vs: str, rank_by: str = "return") -> dict[str, Any]:
     scheme = scheme_of(s, cohort)
     plan = primary_plan(scheme)
     portfolios = s.scalars(select(Portfolio).where(Portfolio.cohort_id == cohort.id).order_by(Portfolio.code)).all()
@@ -601,13 +639,24 @@ def leaderboard(s: Session, cohort: Cohort, upto: date, vs: str) -> dict[str, An
                 "expenses": counters.get("expenses"),
             }
         )
+    for r in rows:
+        r["verdict"] = verdict(r.get("excess_ci_low"), r.get("excess_ci_high")) if r["kind"] == "shadow" else None
     shadow = [r for r in rows if r["kind"] == "shadow"]
-    ranked = sorted(shadow, key=lambda r: -r["total_return"])
+    key = RANK_KEYS.get(rank_by, "total_return")
+
+    def score(r: dict[str, Any]) -> float:
+        v = r.get(key)
+        return float(v) if v is not None else float("-inf")
+
+    ranked = sorted(shadow, key=score, reverse=True)
     for i, r in enumerate(ranked, 1):
         r["rank"] = i
     return {
         "as_of": common_dates[-1] if common_dates else None,
         "vs": vs,
+        "rank_by": rank_by if rank_by in RANK_KEYS else "return",
+        "clearly_ahead": sum(1 for r in shadow if r["verdict"] == "ahead"),
+        "clearly_behind": sum(1 for r in shadow if r["verdict"] == "behind"),
         "comparison_label": BENCHMARK_LABEL if vs == "benchmark" else scheme.name,
         "rows": rows,
         "participants": len(shadow),

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterator, Mapping
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import select, text
@@ -14,6 +15,32 @@ from shadowpf.domain.audit import ChainRecord, ChainVerification, canonical, ver
 
 from .codec import jsonable
 
+ENVELOPE_FIELDS = ("actor", "action", "entity", "entity_id", "ip")
+
+
+def envelope(
+    at: datetime,
+    actor: str,
+    action: str,
+    entity: str,
+    entity_id: str,
+    payload: Mapping[str, Any] | None,
+    ip: str | None,
+) -> str:
+    """The canonical text an audit event is sealed with: who, what, which record, from where, when, and the detail."""
+    return canonical(
+        {
+            "v": 2,
+            "at": at.astimezone(UTC).isoformat(),
+            "actor": actor,
+            "action": action,
+            "entity": entity,
+            "entity_id": entity_id,
+            "ip": ip,
+            "payload": jsonable(dict(payload or {})),
+        }
+    )
+
 
 def audit(
     s: Session,
@@ -23,13 +50,15 @@ def audit(
     entity_id: str,
     payload: Mapping[str, Any] | None = None,
     ip: str | None = None,
+    at: datetime | None = None,
 ) -> int:
-    """Append one event. The database computes the chained hash under a lock (``audit_append``)."""
-    body = canonical(jsonable(dict(payload or {})))
-    seq = s.execute(
-        text("SELECT audit_append(:a, :act, :e, :eid, :ip, :p)"),
-        {"a": actor, "act": action, "e": entity, "eid": entity_id, "ip": ip, "p": body},
-    ).scalar_one()
+    """Append one event. The database chains its hash under a lock (``audit_seal``).
+
+    ``at`` defaults to now. Only jobs running as the schema owner may give another time (the database
+    refuses it from the application role).
+    """
+    body = envelope(at or datetime.now(UTC), actor, action, entity, entity_id, payload, ip)
+    seq = s.execute(text("SELECT audit_seal(:p)"), {"p": body}).scalar_one()
     return int(seq)
 
 
@@ -40,11 +69,37 @@ def verify(s: Session) -> ChainVerification:
     same bytes, so ``verify_chain`` recomputes exactly the hash the database stored.
     """
 
-    def records() -> Iterator[ChainRecord]:
-        q = select(AuditEvent.seq, AuditEvent.prev_hash, AuditEvent.hash, AuditEvent.payload_text).order_by(
-            AuditEvent.seq
-        )
-        for seq, prev, h, body in s.execute(q.execution_options(yield_per=2000)):
-            yield ChainRecord(seq=seq, prev_hash=prev, hash=h, payload=json.loads(body))
+    mismatch: list[int] = []
 
-    return verify_chain(records())
+    def records() -> Iterator[ChainRecord]:
+        q = select(AuditEvent).order_by(AuditEvent.seq)
+        for e in s.scalars(q.execution_options(yield_per=2000)):
+            sealed = json.loads(e.payload_text)
+            if not mismatch and not _columns_match(e, sealed):
+                mismatch.append(e.seq)
+            yield ChainRecord(seq=e.seq, prev_hash=e.prev_hash, hash=e.hash, payload=sealed)
+
+    r = verify_chain(records())
+    if r.ok and mismatch:
+        return ChainVerification(
+            False,
+            r.checked,
+            mismatch[0],
+            "the record's who, what or when differs from what was sealed (altered)",
+        )
+    return r
+
+
+def _columns_match(e: AuditEvent, sealed: Any) -> bool:
+    """A v2 record's columns must say exactly what its sealed envelope says."""
+    if not isinstance(sealed, dict) or sealed.get("v") != 2:
+        return True  # v1 records sealed only their payload; the hash check covers that
+    try:
+        at = datetime.fromisoformat(sealed["at"])
+    except (KeyError, TypeError, ValueError):
+        return False
+    return (
+        all((getattr(e, f) or None) == (sealed.get(f) or None) for f in ENVELOPE_FIELDS)
+        and e.at == at
+        and canonical(e.payload) == canonical(sealed.get("payload") or {})
+    )

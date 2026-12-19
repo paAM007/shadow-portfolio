@@ -17,7 +17,7 @@ from shadowpf import __version__
 from shadowpf.core.settings import AuthMode, Environment, Settings, get_settings
 from shadowpf.db.session import owner_session
 
-from .routers import admin, compliance, dev, general, portfolios, review
+from .routers import admin, compliance, dev, general, ops, portfolios, review
 
 log = logging.getLogger("shadowpf.api")
 
@@ -112,9 +112,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             },
             "version": __version__,
             "environment": settings.environment.value,
+            "idle_timeout_minutes": settings.idle_timeout_minutes,
         }
 
-    for r in (general.router, portfolios.router, review.router, compliance.router, admin.router):
+    for r in (general.router, portfolios.router, review.router, compliance.router, admin.router, ops.router):
         app.include_router(r, prefix="/api/v1")
     if settings.auth_mode is AuthMode.DEV:
         if settings.environment is Environment.PRODUCTION:  # pragma: no cover - Settings already refuses this

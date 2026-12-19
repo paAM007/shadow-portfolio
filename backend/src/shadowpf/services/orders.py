@@ -294,6 +294,7 @@ def place(
             "overrides": [c.after.rule.id for c in check.needs_override],
         },
         ip,
+        at=now,
     )
     return Placed(order, entry, check)
 

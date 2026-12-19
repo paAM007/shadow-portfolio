@@ -30,7 +30,7 @@ def _bearer(request: Request) -> str:
 def current_principal(request: Request, settings: SettingsDep) -> Principal:
     try:
         claims = verify_token(_bearer(request), settings)
-        principal = resolve_principal(claims, settings)
+        principal = resolve_principal(claims, settings, client_ip(request))
     except AuthError:
         raise HTTPException(
             status.HTTP_401_UNAUTHORIZED, "Your session is not valid. Sign in again.", {"WWW-Authenticate": "Bearer"}

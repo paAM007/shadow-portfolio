@@ -9,7 +9,7 @@ name: shadowpf
 
 x-shadowpf: &shadowpf
   image: shadowpf-api:${SHADOWPF_VERSION:-local}
-  environment: &env
+  environment:
     SHADOWPF_ENVIRONMENT: ${SHADOWPF_ENVIRONMENT:-production}
     SHADOWPF_DATABASE_URL: postgresql+psycopg://shadowpf_app:${SHADOWPF_APP_PASSWORD:?}@db:5432/shadowpf
     SHADOWPF_DATABASE_OWNER_URL: postgresql+psycopg://shadowpf_owner:${SHADOWPF_OWNER_PASSWORD:?}@db:5432/shadowpf
@@ -21,6 +21,8 @@ x-shadowpf: &shadowpf
     SHADOWPF_OIDC_CLIENT_ID: ${SHADOWPF_OIDC_CLIENT_ID:-shadowpf-web}
     SHADOWPF_CORS_ORIGINS: '[]'
     SHADOWPF_MARKET_DATA_ADAPTER: ${SHADOWPF_MARKET_DATA_ADAPTER:-nse_eod}
+    SHADOWPF_DAILY_AT: ${SHADOWPF_DAILY_AT:-19:30}
+    SHADOWPF_IDLE_TIMEOUT_MINUTES: ${SHADOWPF_IDLE_TIMEOUT_MINUTES:-15}
   volumes:
     - ${SHADOWPF_DATA_PATH:-./data}:/data:ro
   read_only: true
@@ -63,9 +65,6 @@ services:
     <<: *shadowpf
     healthcheck: { disable: true }
     entrypoint: ["shadowpf-worker"]
-    environment:
-      <<: *env
-      SHADOWPF_DAILY_AT: ${SHADOWPF_DAILY_AT:-19:30}
     depends_on:
       migrate: { condition: service_completed_successfully }
 

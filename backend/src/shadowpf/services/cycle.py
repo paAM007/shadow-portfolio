@@ -11,7 +11,7 @@ import hashlib
 import uuid
 from collections.abc import Iterable
 from dataclasses import asdict
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -194,7 +194,9 @@ def _cash_rate(market: MarketData, on: date, default: Decimal) -> float:
 
 
 # ------------------------------------------------------------------------------------ cohort setup
-def start_cohort(s: Session, cohort: Cohort, actor: str, market: MarketData | None = None) -> None:
+def start_cohort(
+    s: Session, cohort: Cohort, actor: str, market: MarketData | None = None, at: datetime | None = None
+) -> None:
     """Create day-zero states for every portfolio of a cohort (shadows and the real-fund baseline)."""
     config = scheme_config(s, cohort.scheme_id)
     start = cohort.start_date
@@ -233,6 +235,7 @@ def start_cohort(s: Session, cohort: Cohort, actor: str, market: MarketData | No
         "cohort",
         str(cohort.id),
         {"start": start, "portfolios": len(portfolios), "start_mode": cohort.start_mode},
+        at=at,
     )
 
 
@@ -269,8 +272,15 @@ def _store_day(
 
 # ------------------------------------------------------------------------------------ daily run
 def run_cohort_day(
-    s: Session, cohort_id: uuid.UUID, on: date, actor: str = "system:batch", market: MarketData | None = None
+    s: Session,
+    cohort_id: uuid.UUID,
+    on: date,
+    actor: str = "system:batch",
+    market: MarketData | None = None,
+    at: datetime | None = None,
 ) -> dict[str, Any]:
+    """Process one trading day for a cohort. ``at`` is the event time for the audit log (default now;
+    only the schema owner may set another, e.g. the demo replaying past days)."""
     cohort = s.get(Cohort, cohort_id, with_for_update=True)
     if cohort is None:
         raise CycleError("unknown cohort")
@@ -308,7 +318,11 @@ def run_cohort_day(
             # The baseline follows the published NAV; its weights drift with prices between disclosures.
             disclosed_on, qty = real_fund_holdings(s, cohort.scheme_id, on)
             seg = segment_day(market, prev_weights, prev_day, on, cash_rate)
-            if disclosed_on == on or (disclosed_on and disclosed_on > prev_day):
+            # Re-base on any disclosure not yet applied. Disclosures are loaded when the AMC publishes them,
+            # usually days after their as-of date, so "newer than yesterday" is not the test: "not the one
+            # the baseline was last built from" is.
+            applied = (prev.summary or {}).get("disclosure")
+            if disclosed_on is not None and disclosed_on.isoformat() != applied:
                 state = _rebuild_from_disclosure(config, market, on, qty, state, real.aum if real else None)
                 weights = None
             else:
@@ -333,14 +347,20 @@ def run_cohort_day(
                 results,
                 navs,
                 _seg_json(seg, actual),
-                {"aum": str(real.aum) if real else None},
+                {
+                    "aum": str(real.aum) if real else None,
+                    "disclosure": disclosed_on.isoformat() if disclosed_on else applied,
+                },
             )
             if weights is not None:  # keep drifted weights rather than recomputed ones between disclosures
                 row.holdings = [dict(h, w=weights.get(h["id"], h["w"])) for h in row.holdings]
             published = s.get(RealFundDayRow, (cohort.scheme_id, on))
             if published is not None:
                 na = val.net_assets
-                published.mix = {k.value: float(safe_div(v, na)) for k, v in val.bucket_values().items()}
+                published.mix = {
+                    "buckets": {k.value: float(safe_div(v, na)) for k, v in val.bucket_values().items()},
+                    "disclosure": disclosed_on.isoformat() if disclosed_on else applied,
+                }
             report["portfolios"][p.code] = {"nav": str(navs[config.primary_plan])}
             continue
 
@@ -414,6 +434,7 @@ def run_cohort_day(
                 "fills": len(result.fills),
                 "state_sha256": state_digest(result.state.to_json()),
             },
+            at=at,
         )
         report["portfolios"][p.code] = {"nav": str(result.navs[config.primary_plan]), "fills": len(result.fills)}
 

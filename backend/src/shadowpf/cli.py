@@ -94,7 +94,14 @@ def cmd_run_days(a: argparse.Namespace) -> int:
         until = a.until or s.scalar(
             select(TradingDay.on).where(TradingDay.on <= date.today()).order_by(TradingDay.on.desc()).limit(1)
         )
+    from datetime import UTC, datetime
+
+    from shadowpf.services.ops import record_run
+
+    started = datetime.now(UTC)
     failures = 0
+    processed: list[str] = []
+    errors: list[str] = []
     for cid, name, last in cohorts:
         if last is None or until is None:
             continue
@@ -109,10 +116,25 @@ def cmd_run_days(a: argparse.Namespace) -> int:
                 with owner_session() as s:  # one transaction per day: a failure leaves earlier days committed
                     run_cohort_day(s, cid, d)
                 log.info("%s: processed %s", name, d)
+                processed.append(f"{name} {d}")
             except CycleError as exc:
                 log.error("%s: stopped at %s: %s", name, d, exc)
+                errors.append(f"{name}: stopped at {d}: {exc}")
                 failures += 1
                 break
+            except Exception as exc:
+                log.exception("%s: failed at %s", name, d)
+                errors.append(f"{name}: failed at {d}: {type(exc).__name__}: {exc}")
+                failures += 1
+                break
+    record_run(
+        owner_session,
+        "run-days",
+        "failed" if failures else "succeeded",
+        started,
+        {"processed": len(processed), "days": processed[-20:], "until": until.isoformat() if until else None},
+        "; ".join(errors) or None,
+    )
     return 1 if failures else 0
 
 
@@ -224,6 +246,13 @@ def cmd_load_market(a: argparse.Namespace) -> int:
     with owner_session() as s:
         scheme_ids = sorted({c.scheme_id for c in s.scalars(select(Cohort).where(Cohort.status != "closed"))})
         amfi_codes = {sid: (s.get(Scheme, sid).config or {}).get("amfi_codes") for sid in scheme_ids}  # type: ignore[union-attr]
+    from datetime import UTC, datetime
+
+    from shadowpf.services.ops import record_run
+
+    started = datetime.now(UTC)
+    problems: list[str] = []
+    loaded: list[str] = []
     status = 0
     d = start
     while d <= end:
@@ -236,6 +265,13 @@ def cmd_load_market(a: argparse.Namespace) -> int:
                 day = files.supplement(day)  # TRI levels, FX, vendor valuations, corporate actions
         except DataNotAvailable as exc:
             log.warning("%s: no market data (%s); if it was a market holiday run: shadowpf mark-holiday %s", d, exc, d)
+            problems.append(f"{d}: no market data ({exc})")
+            d += timedelta(days=1)
+            continue
+        except Exception as exc:  # a feed or parser failure must reach the operations screen
+            log.exception("%s: market data load failed", d)
+            problems.append(f"{d}: {type(exc).__name__}: {exc}")
+            status = 1
             d += timedelta(days=1)
             continue
         with owner_session() as s:
@@ -247,12 +283,14 @@ def cmd_load_market(a: argparse.Namespace) -> int:
                     codes = amfi_codes.get(sid)
                     if not codes:
                         log.error("%s: no real fund data for %s (add it to real_fund.csv)", d, sid)
+                        problems.append(f"{d}: no real fund data for {sid}")
                         status = 1
                         continue
                     try:
                         rf = RealFundData(on=d, source="amfi", navs=fetch_navs(codes, d))
                     except DataNotAvailable as exc:
                         log.error("%s: %s", d, exc)
+                        problems.append(f"{d}: {sid}: {exc}")
                         status = 1
                         continue
                     log.warning("%s %s: NAV from AMFI; no registrar flows for the day, treated as none", d, sid)
@@ -289,7 +327,16 @@ def cmd_load_market(a: argparse.Namespace) -> int:
             )
         for n in rep.notes[:20]:
             log.info("  note: %s", n)
+        loaded.append(f"{d}: {rep.prices} prices, {rep.indices} indices")
         d += timedelta(days=1)
+    record_run(
+        owner_session,
+        "load-market",
+        "failed" if status else ("succeeded" if loaded else "nothing_loaded"),
+        started,
+        {"source": settings.market_data_adapter, "days": loaded[-20:], "problems": problems[-20:]},
+        ("; ".join(problems) or None) if status else None,
+    )
     return status
 
 

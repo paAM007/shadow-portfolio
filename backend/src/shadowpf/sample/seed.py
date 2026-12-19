@@ -22,7 +22,11 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from shadowpf.db.models import (
+    BreachRow,
     Cohort,
+    ComplianceReview,
+    Job,
+    JournalEntryRow,
     Portfolio,
     PortfolioDay,
     RealFundDayRow,
@@ -48,6 +52,12 @@ from .real_fund import START_NAVS, simulate
 log = logging.getLogger(__name__)
 
 IST = timedelta(hours=5, minutes=30)
+
+
+def ist(d: date, hh: int, mm: int = 0) -> datetime:
+    """A wall-clock time in India on a given day, as an aware UTC datetime."""
+    return (datetime.combine(d, dtime(hh, mm)) - IST).replace(tzinfo=UTC)
+
 
 SCHEME: dict[str, Any] = {
     "id": "demo-flexi-cap",
@@ -83,6 +93,7 @@ class SeedResult:
 def reset_database(s: Session) -> None:
     """Drop all data (keeps the schema). Used only for the demo database."""
     tables = [
+        "compliance_reviews",
         "journal_notes",
         "fills",
         "orders",
@@ -224,23 +235,123 @@ def seed(s_factory: Any, end: date = date(2026, 12, 18), reset: bool = True) -> 
             "cohort",
             str(cohort.id),
             {"name": cohort.name, "participants": len(STYLES)},
+            at=ist(COHORT_START - timedelta(days=4), 11, 5),
         )
-        start_cohort(s, cohort, "demo:admin", market=m)
+        start_cohort(s, cohort, "demo:admin", market=m, at=ist(COHORT_START, 19, 30))
         cohort_id = cohort.id
         owners = {code: users[code].id for code, _, _ in STYLES}
 
     days = [d for d in m.calendar if COHORT_START < d <= end]
     rng = np.random.default_rng(5)
+    review_rng = np.random.default_rng(11)
+    reviewed: set[tuple[str, str]] = set()
+    review_through = days[-11] if len(days) > 11 else (days[0] if days else COHORT_START)
     n_orders = n_rejected = 0
     for i, day in enumerate(days):
         with s_factory() as s:
             placed, rejected = _play_day(s, sm, config, cohort_id, owners, day, i, rng)
+            _demo_reviews(s, cohort_id, day, review_through, reviewed, review_rng)
             n_orders += placed
             n_rejected += rejected
-            run_cohort_day(s, cohort_id, day, market=m)
+            run_cohort_day(s, cohort_id, day, market=m, at=ist(day, 19, 30))
         if i % 20 == 0:
             log.info("ran %s (%d/%d), %d orders so far", day, i + 1, len(days), n_orders)
+    with s_factory() as s:
+        _demo_operations(s, days)
     return SeedResult(cohort_id, len(days), n_orders, n_rejected, time.time() - t0)
+
+
+def _demo_operations(s: Session, days: list[date]) -> None:
+    """The last few weeks of the nightly batch, as the operations screen would show them."""
+    for day in days[-15:]:
+        s.add(
+            Job(
+                kind="load-market",
+                payload={"source": "files", "days": [f"{day}: sample market"], "problems": []},
+                status="succeeded",
+                run_after=ist(day, 19, 30),
+                attempts=1,
+                finished_at=ist(day, 19, 31),
+            )
+        )
+        s.add(
+            Job(
+                kind="run-days",
+                payload={"processed": 1, "days": [f"Flexi Cap programme 2026-27 {day}"], "until": day.isoformat()},
+                status="succeeded",
+                run_after=ist(day, 19, 31),
+                attempts=1,
+                finished_at=ist(day, 19, 33),
+            )
+        )
+
+
+REVIEW_TEXT = {
+    "accepted": [
+        "Reason is specific and the shortfall is small and temporary. Accepted; no further action.",
+        "Override is consistent with the stated liquidity plan. Accepted.",
+        "Checked against the settlement ladder: the floor is restored within the week. Accepted.",
+    ],
+    "action_required": [
+        "Second override of this house limit in a month. Bring the portfolio back inside the limit and "
+        "explain the plan in a journal note.",
+    ],
+}
+
+
+def _demo_reviews(
+    s: Session, cohort_id: uuid.UUID, day: date, review_through: date, done: set[tuple[str, str]], rng: Any
+) -> None:
+    """Compliance works through overrides and breaches at 11:00 two sessions later; the last two weeks
+    of the demo are left pending so the queue has work in it."""
+    if day > review_through:
+        return
+    reviewer = s.scalar(select(User).where(User.subject == "demo:compliance"))
+    if reviewer is None:
+        return
+    pids = list(s.scalars(select(Portfolio.id).where(Portfolio.cohort_id == cohort_id, Portfolio.kind == "shadow")))
+    before = day - timedelta(days=2)
+    items: list[tuple[str, str, uuid.UUID]] = []
+    for e in s.scalars(
+        select(JournalEntryRow).where(
+            JournalEntryRow.portfolio_id.in_(pids),
+            JournalEntryRow.override_reason.is_not(None),
+            JournalEntryRow.created_at < ist(before, 23, 59),
+        )
+    ):
+        items.append(("override", e.id, e.portfolio_id))
+    for b in s.scalars(select(BreachRow).where(BreachRow.portfolio_id.in_(pids), BreachRow.opened_on <= before)):
+        items.append(("breach", str(b.id), b.portfolio_id))
+    k = 0
+    for kind, sid, pid in sorted(items):
+        if (kind, sid) in done:
+            continue
+        done.add((kind, sid))
+        decision = "action_required" if rng.random() < 0.12 else "accepted"
+        texts = REVIEW_TEXT[decision]
+        comment = texts[int(rng.integers(len(texts)))]
+        when = ist(day, 11, min(59, 2 * k))
+        k += 1
+        row = ComplianceReview(
+            portfolio_id=pid,
+            subject_kind=kind,
+            subject_id=sid,
+            decision=decision,
+            comment=comment,
+            reviewer_id=reviewer.id,
+            created_at=when,
+        )
+        s.add(row)
+        s.flush()
+        audit(
+            s,
+            reviewer.subject,
+            "compliance.reviewed",
+            kind,
+            sid,
+            {"decision": decision, "comment": comment, "portfolio": str(pid), "review_id": row.id},
+            at=when,
+        )
 
 
 def _play_day(
@@ -265,7 +376,7 @@ def _play_day(
         assert row is not None
         st = PortfolioState.from_json(row.state)
         ctx = Ctx(sm, m, prev, st, value_portfolio(st, m, prev), rng, session_no)
-        when = (datetime.combine(prev, dtime(16, 30)) - IST).replace(tzinfo=UTC)
+        when = ist(prev, 20, 15)  # after the evening batch has struck yesterday's NAV
         reserved = float(reserved_cash(s, pf.id) / CRORE)
         actor = f"demo:{code.lower()}"
         for k, dec in enumerate(within_budget(ctx, style(ctx), reserved)):

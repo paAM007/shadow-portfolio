@@ -25,6 +25,7 @@ from sqlalchemy import select
 from shadowpf.core.settings import AuthMode, Settings
 from shadowpf.db.models import Portfolio, RoleAssignment, User
 from shadowpf.db.session import owner_session
+from shadowpf.services.audit_log import audit
 
 ROLES = frozenset({"participant", "admin", "reviewer", "compliance", "operator"})
 DEV_ISSUER = "shadowpf-dev"
@@ -156,7 +157,17 @@ def issue_dev_token(subject: str, settings: Settings, minutes: int | None = None
 _seen: dict[uuid.UUID, float] = {}
 
 
-def resolve_principal(claims: dict[str, Any], settings: Settings) -> Principal:
+def session_key(claims: dict[str, Any]) -> str:
+    """One value per sign-in: the provider's session id, else the time the user authenticated, else
+    the token's issue time. Silent token renewal keeps ``sid`` and ``auth_time``, so it is not a new sign-in."""
+    for k in ("sid", "auth_time", "iat"):
+        v = claims.get(k)
+        if v not in (None, ""):
+            return f"{k}:{v}"[:128]
+    return "unknown"
+
+
+def resolve_principal(claims: dict[str, Any], settings: Settings, ip: str | None = None) -> Principal:
     """Find or create the platform user for a verified token and work out their roles.
 
     Roles are the union of what the identity provider asserts and what a programme admin granted
@@ -173,7 +184,14 @@ def resolve_principal(claims: dict[str, Any], settings: Settings) -> Principal:
             user = User(subject=subject, name=name, email=email if isinstance(email, str) else None)
             s.add(user)
             s.flush()
-        elif settings.auth_mode is AuthMode.OIDC and (user.name != name or (email and user.email != email)):
+        key = session_key(claims)
+        if user.last_session != key:
+            s.refresh(user, with_for_update=True)  # parallel first requests of one sign-in record it once
+            if user.last_session != key:
+                # A new sign-in: logged once (SEBI CSCRF expects access to confidential systems to be logged).
+                user.last_session = key
+                audit(s, subject, "user.signed_in", "user", str(user.id), {"mode": settings.auth_mode.value}, ip)
+        if settings.auth_mode is AuthMode.OIDC and (user.name != name or (email and user.email != email)):
             user.name = name
             user.email = email if isinstance(email, str) else user.email
         now = time.monotonic()
