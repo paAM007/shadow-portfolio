@@ -4,6 +4,7 @@ import { post } from "../../api/client";
 import { useDecisionQuality, useJournal } from "../../api/hooks";
 import type { JournalEntry } from "../../api/types";
 import { ErrorBox, Loading, Panel, Seg, Info } from "../../components/ui";
+import { AiSummary } from "../../components/AiSummary";
 import { DECISION_LABEL, ReviewTag } from "../Compliance";
 import { HORIZON_LABEL, dateTime, pct, pp, ratio, tone } from "../../lib/format";
 
@@ -173,7 +174,7 @@ function Quality({ pid }: { pid: string }) {
   );
 }
 
-export function JournalTab({ pid, owner }: { pid: string; owner: boolean }) {
+export function JournalTab({ pid, owner, who }: { pid: string; owner: boolean; who?: string }) {
   const [page, setPage] = useState(0);
   const [side, setSide] = useState<"all" | "buy" | "sell">("all");
   const q = useJournal(pid, PAGE, page * PAGE);
@@ -182,7 +183,8 @@ export function JournalTab({ pid, owner }: { pid: string; owner: boolean }) {
   const pages = Math.max(1, Math.ceil(total / PAGE));
   return (
     <div className="grid">
-      <div className="s8">
+      <div className="s8" style={{ display: "grid", gap: 16, alignContent: "start" }}>
+        <AiSummary pid={pid} who={who ?? "this manager"} mine={owner} />
         <Panel
           flush
           title="Entries"

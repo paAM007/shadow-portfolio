@@ -82,5 +82,10 @@ jobs:
         working-directory: deploy
         run: |
           cp .env.example .env
-          sed -i 's/^POSTGRES_PASSWORD=$/POSTGRES_PASSWORD=x/; s/^SHADOWPF_OWNER_PASSWORD=$/SHADOWPF_OWNER_PASSWORD=x/; s/^SHADOWPF_APP_PASSWORD=$/SHADOWPF_APP_PASSWORD=x/' .env
           docker compose --profile demo --profile sso config -q
+      - name: No secrets in the env template
+        working-directory: deploy
+        run: |
+          ! grep -E '^[A-Z_]*(PASSWORD|SECRET|API_KEY|TOKEN|WEBHOOK)[A-Z_]*=' .env.example
+      - name: Vault init script is valid shell
+        run: sh -n deploy/vault/init.sh && sh -n deploy/postgres/10-roles.sh

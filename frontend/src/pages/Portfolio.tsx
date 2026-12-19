@@ -130,7 +130,7 @@ export function PortfolioPage() {
         {tab === "overview" && <OverviewTab pid={pid} o={o.data} />}
         {tab === "holdings" && <HoldingsTab pid={pid} />}
         {tab === "liquidity" && <LiquidityTab pid={pid} o={o.data} />}
-        {tab === "journal" && <JournalTab pid={pid} owner={o.data.viewer.owner} />}
+        {tab === "journal" && <JournalTab pid={pid} owner={o.data.viewer.owner} who={o.data.manager ?? o.data.portfolio.code} />}
         {tab === "order" && o.data.viewer.can_trade && <OrderTab pid={pid} o={o.data} />}
       </main>
     </>

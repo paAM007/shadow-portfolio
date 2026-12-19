@@ -6,18 +6,22 @@ is written to the audit log with the admin's identity.
 
 from __future__ import annotations
 
+import re
 import uuid
 from datetime import date
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, SecretStr, model_validator
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
+from shadowpf.core.settings import get_settings
+from shadowpf.core.vault import VaultError
 from shadowpf.db.models import Cohort, Portfolio, RoleAssignment, Scheme, User
 from shadowpf.db.session import owner_session
 from shadowpf.domain.scheme import index_label
+from shadowpf.services import insights
 from shadowpf.services.audit_log import audit
 from shadowpf.services.cycle import CycleError, start_cohort
 
@@ -295,3 +299,47 @@ def start(cohort_id: uuid.UUID, request: Request, admin: AdminDep) -> dict[str, 
             raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from None
         c.status = "active"
         return {"status": "active", "start_date": c.start_date}
+
+
+# ------------------------------------------------------------------------------------ AI key
+class AiKeyIn(BaseModel):
+    # Checked in the endpoint, not here: a validation error would echo the submitted key back.
+    api_key: SecretStr
+
+
+KEY_SHAPE = re.compile(r"^sk-ant-[A-Za-z0-9_\-]{14,300}$")
+
+
+@router.get("/ai")
+def ai_status(_: AdminDep) -> dict[str, Any]:
+    """Whether AI summaries are on. The key itself is never returned, only its last four characters."""
+    try:
+        return insights.key_status(get_settings())
+    except VaultError as exc:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from None
+
+
+@router.put("/ai")
+def ai_set_key(body: AiKeyIn, request: Request, admin: AdminDep) -> dict[str, Any]:
+    """Store the AI key in Vault. It is written there only, never to the database or a log."""
+    key = body.api_key.get_secret_value().strip()
+    if not KEY_SHAPE.match(key):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "That does not look like an Anthropic API key.")
+    try:
+        insights.set_key(key)
+    except (insights.InsightsError, VaultError) as exc:
+        raise HTTPException(getattr(exc, "status", 503), str(exc)) from None
+    with owner_session() as s:
+        audit(s, admin.actor, "ai.key.set", "setting", "ai_api_key", {"hint": key[-4:]}, client_ip(request))
+    return insights.key_status(get_settings())
+
+
+@router.delete("/ai")
+def ai_remove_key(request: Request, admin: AdminDep) -> dict[str, Any]:
+    try:
+        insights.set_key("")
+    except (insights.InsightsError, VaultError) as exc:
+        raise HTTPException(getattr(exc, "status", 503), str(exc)) from None
+    with owner_session() as s:
+        audit(s, admin.actor, "ai.key.removed", "setting", "ai_api_key", {}, client_ip(request))
+    return insights.key_status(get_settings())

@@ -11,12 +11,14 @@ from fastapi import APIRouter, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.orm import Session
 
-from shadowpf.db.models import Cohort, Portfolio
+from shadowpf.core.settings import get_settings
+from shadowpf.db.models import Cohort, Portfolio, User
 from shadowpf.domain.costs import Side
 from shadowpf.domain.instruments import DerivativePurpose
 from shadowpf.domain.journal import Horizon, JournalDraft, Outcome
+from shadowpf.services import insights, views
 from shadowpf.services import orders as order_service
-from shadowpf.services import views
+from shadowpf.services.audit_log import audit
 from shadowpf.services.cycle import scheme_config
 from shadowpf.services.orders import OrderError, OrderRequest, check_to_json
 
@@ -248,3 +250,37 @@ def add_note(
     except OrderError as exc:
         raise _order_error(exc) from None
     return {"id": note.id}
+
+
+# ------------------------------------------------------------------------------------ AI summary
+@router.post("/{portfolio_id}/insights")
+def ai_summary(portfolio_id: uuid.UUID, request: Request, s: DbDep, principal: PrincipalDep) -> dict[str, Any]:
+    """An AI summary of the manager's reasoning, from their journal. For the manager, leadership and compliance."""
+    a = access(s, principal, portfolio_id)
+    if a.p.kind != "shadow":
+        raise HTTPException(status.HTTP_409_CONFLICT, "Only a manager's portfolio has a decision journal.")
+    if not (a.owner or principal.has("reviewer", "compliance")):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Your role does not allow this.")
+    owner = s.get(User, a.p.owner_id) if a.p.owner_id else None
+    try:
+        out = insights.summarise(
+            s, get_settings(), a.p, a.cohort, owner.name if owner else a.p.code, a.upto, principal.actor
+        )
+    except insights.InsightsError as exc:
+        raise HTTPException(exc.status, str(exc)) from None
+    audit(
+        s,
+        principal.actor,
+        "ai.summary",
+        "portfolio",
+        str(a.p.id),
+        {"code": a.p.code, "entries": out.entries, "model": out.model, "as_of": out.as_of.isoformat()},
+        client_ip(request),
+    )
+    return {
+        "text": out.text,
+        "model": out.model,
+        "entries": out.entries,
+        "total_entries": out.total_entries,
+        "as_of": out.as_of,
+    }

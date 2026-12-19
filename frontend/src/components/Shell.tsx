@@ -32,6 +32,7 @@ const ICON: Record<string, string> = {
   audit: "M7 4h10v16H7zM10 8h4M10 12h4M10 16h2",
   ops: "M12 8a4 4 0 100 8 4 4 0 000-8zm0-5v3m0 12v3m9-9h-3M6 12H3m15.4-6.4l-2.1 2.1M7.7 16.3l-2.1 2.1m12.8 0l-2.1-2.1M7.7 7.7L5.6 5.6",
   admin: "M9 11a3 3 0 100-6 3 3 0 000 6zm-6 9c0-3.3 2.7-6 6-6s6 2.7 6 6m1-9a3 3 0 100-6m2 15c0-2.4-1.2-4.5-3-5.6",
+  ai: "M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8zM18 15l.9 2.1L21 18l-2.1.9L18 21l-.9-2.1L15 18l2.1-.9z",
   guide: "M12 21a9 9 0 100-18 9 9 0 000 18zm-2.5-11.5a2.5 2.5 0 114 2c-.9.6-1.5 1.1-1.5 2.5m0 3v.5",
 };
 
@@ -152,6 +153,7 @@ export function Shell({ cfg }: { cfg: PublicConfig }) {
   if (has("admin")) {
     admin.push({ key: "admin", label: "People and roles", to: "/admin/people", on: at("/admin/people") });
     admin.push({ key: "lead", label: "Programmes", to: "/admin/programmes", on: at("/admin/programmes") });
+    admin.push({ key: "ai", label: "AI summaries", to: "/admin/ai", on: at("/admin/ai") });
   }
   if (admin.length) groups.push({ title: groups.length ? "Oversight" : undefined, items: admin });
   groups.push({ title: undefined, items: [{ key: "guide", label: "How it works", to: "/guide", on: at("/guide") }] });

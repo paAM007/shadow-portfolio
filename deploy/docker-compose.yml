@@ -1,6 +1,9 @@
 # Shadow Portfolio, single-host deployment for a pilot.
 #
-#   cp .env.example .env    # then set every secret in it
+# Every secret (database passwords, the sign-in key, the AI key, the Keycloak admin password) lives in
+# the bundled OpenBao vault. The vault-init job generates them on the first start; .env holds none.
+#
+#   cp .env.example .env    # settings only, no secrets
 #   docker compose --profile demo up -d --build        # demo: built-in users, real NSE/AMFI data (needs internet)
 #   docker compose --profile sso up -d --build         # real sign-in through the bundled Keycloak
 #
@@ -11,10 +14,9 @@ x-shadowpf: &shadowpf
   image: shadowpf-api:${SHADOWPF_VERSION:-local}
   environment:
     SHADOWPF_ENVIRONMENT: ${SHADOWPF_ENVIRONMENT:-production}
-    SHADOWPF_DATABASE_URL: postgresql+psycopg://shadowpf_app:${SHADOWPF_APP_PASSWORD:?}@db:5432/shadowpf
-    SHADOWPF_DATABASE_OWNER_URL: postgresql+psycopg://shadowpf_owner:${SHADOWPF_OWNER_PASSWORD:?}@db:5432/shadowpf
+    # Secrets are read from the vault with this service's AppRole (files mounted at /run/vault).
+    SHADOWPF_VAULT_ADDR: http://vault:8200
     SHADOWPF_AUTH_MODE: ${SHADOWPF_AUTH_MODE:-oidc}
-    SHADOWPF_DEV_SECRET: ${SHADOWPF_DEV_SECRET:-}
     SHADOWPF_OIDC_ISSUER: ${SHADOWPF_OIDC_ISSUER:-http://localhost:8180/realms/shadowpf}
     SHADOWPF_OIDC_JWKS_URL: ${SHADOWPF_OIDC_JWKS_URL:-}
     SHADOWPF_OIDC_AUDIENCE: ${SHADOWPF_OIDC_AUDIENCE:-shadowpf-api}
@@ -27,12 +29,12 @@ x-shadowpf: &shadowpf
     SHADOWPF_IDLE_TIMEOUT_MINUTES: ${SHADOWPF_IDLE_TIMEOUT_MINUTES:-15}
     SHADOWPF_BRAND: ${SHADOWPF_BRAND:-ink}
     SHADOWPF_REVIEW_SLA_DAYS: ${SHADOWPF_REVIEW_SLA_DAYS:-5}
-    SHADOWPF_ALERT_WEBHOOK_URL: ${SHADOWPF_ALERT_WEBHOOK_URL:-}
     SHADOWPF_DEMO_DATA: ${SHADOWPF_DEMO_DATA:-live}
     # Downloaded public files are kept here where it is mounted (the worker and the demo seed).
     SHADOWPF_CACHE_DIR: /cache
   volumes:
     - ${SHADOWPF_DATA_PATH:-./data}:/data:ro
+    - vault-approle-worker:/run/vault:ro
   read_only: true
   tmpfs: [/tmp]
   security_opt: [no-new-privileges:true]
@@ -40,15 +42,71 @@ x-shadowpf: &shadowpf
   restart: unless-stopped
 
 services:
+  vault:
+    image: openbao/openbao:${OPENBAO_VERSION:-2.7.4}
+    command: ["server"] # the image's entrypoint loads /openbao/config
+    volumes:
+      - vault-data:/openbao/file
+      - vault-logs:/openbao/logs
+      - ./vault/config.hcl:/openbao/config/config.hcl:ro
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null 'http://127.0.0.1:8200/v1/sys/health?uninitcode=200&sealedcode=200'"]
+      interval: 3s
+      retries: 40
+    restart: unless-stopped
+
+  # Initialises and unseals the vault, generates the secrets once, hands each service only what it needs,
+  # and keeps the vault unsealed after a restart. Only this job can read the unseal key.
+  vault-init:
+    image: openbao/openbao:${OPENBAO_VERSION:-2.7.4}
+    entrypoint: ["sh", "/init.sh"]
+    user: "0:0"
+    environment:
+      # Only to move an older installation over: values here are imported once, then remove them from .env.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+      SHADOWPF_OWNER_PASSWORD: ${SHADOWPF_OWNER_PASSWORD:-}
+      SHADOWPF_APP_PASSWORD: ${SHADOWPF_APP_PASSWORD:-}
+      SHADOWPF_DEV_SECRET: ${SHADOWPF_DEV_SECRET:-}
+      SHADOWPF_ALERT_WEBHOOK_URL: ${SHADOWPF_ALERT_WEBHOOK_URL:-}
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-}
+    volumes:
+      - ./vault/init.sh:/init.sh:ro
+      - ./vault/api.hcl:/policies/api.hcl:ro
+      - ./vault/worker.hcl:/policies/worker.hcl:ro
+      - vault-keys:/keys
+      - vault-approle-api:/out/api
+      - vault-approle-worker:/out/worker
+      - db-secrets:/out/db
+      - keycloak-secrets:/out/keycloak
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
+    healthcheck:
+      test: ["CMD", "test", "-f", "/tmp/ready"]
+      interval: 2s
+      retries: 60
+    depends_on:
+      vault: { condition: service_healthy }
+    restart: unless-stopped
+
   db:
     image: postgres:17-alpine
     environment:
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
-      SHADOWPF_OWNER_PASSWORD: ${SHADOWPF_OWNER_PASSWORD:?}
-      SHADOWPF_APP_PASSWORD: ${SHADOWPF_APP_PASSWORD:?}
+      POSTGRES_PASSWORD_FILE: /run/secrets/db/postgres_password
+      SHADOWPF_OWNER_PASSWORD_FILE: /run/secrets/db/owner_password
+      SHADOWPF_APP_PASSWORD_FILE: /run/secrets/db/app_password
     volumes:
       - db-data:/var/lib/postgresql/data
       - ./postgres:/docker-entrypoint-initdb.d:ro
+      - db-secrets:/run/secrets/db:ro
+    depends_on:
+      vault-init: { condition: service_healthy }
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d shadowpf"]
       interval: 5s
@@ -66,6 +124,9 @@ services:
 
   api:
     <<: *shadowpf
+    volumes:
+      - ${SHADOWPF_DATA_PATH:-./data}:/data:ro
+      - vault-approle-api:/run/vault:ro
     depends_on:
       migrate: { condition: service_completed_successfully }
 
@@ -76,6 +137,7 @@ services:
     volumes:
       - ${SHADOWPF_DATA_PATH:-./data}:/data:ro
       - ${SHADOWPF_CACHE_PATH:-./cache}:/cache
+      - vault-approle-worker:/run/vault:ro
     depends_on:
       migrate: { condition: service_completed_successfully }
 
@@ -106,6 +168,7 @@ services:
     volumes:
       - ${SHADOWPF_DATA_PATH:-./data}:/data:ro
       - ${SHADOWPF_CACHE_PATH:-./cache}:/cache
+      - vault-approle-worker:/run/vault:ro
     restart: "no"
     depends_on:
       migrate: { condition: service_completed_successfully }
@@ -113,17 +176,30 @@ services:
   keycloak:
     profiles: [sso]
     image: ${KEYCLOAK_IMAGE:-quay.io/keycloak/keycloak:26.4}
-    command: ["start-dev", "--import-realm"]
+    # The admin password comes from the vault (a file only this container mounts), not the environment.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - KC_BOOTSTRAP_ADMIN_PASSWORD="$$(cat /run/secrets/keycloak/admin_password)" exec /opt/keycloak/bin/kc.sh start-dev --import-realm
     environment:
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:-admin}
-      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-}  # required with the sso profile
       KC_HOSTNAME: http://localhost:8180
       KC_HTTP_PORT: "8080"
     volumes:
       - ./keycloak:/opt/keycloak/data/import:ro
+      - keycloak-secrets:/run/secrets/keycloak:ro
+    depends_on:
+      vault-init: { condition: service_healthy }
     ports:
       - "8180:8080"
     restart: unless-stopped
 
 volumes:
   db-data:
+  vault-data:
+  vault-logs:
+  vault-keys:
+  vault-approle-api:
+  vault-approle-worker:
+  db-secrets:
+  keycloak-secrets:

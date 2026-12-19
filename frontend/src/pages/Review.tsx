@@ -10,6 +10,7 @@ import { BUCKET_LABEL, crore, date, pct, plain, pp, ratio, tone } from "../lib/f
 import { ReviewTag } from "./Compliance";
 import { C } from "../lib/theme";
 import { Welcome } from "../components/Welcome";
+import { AiSummary } from "../components/AiSummary";
 
 const VIS: Record<string, string> = { live: "live", monthly: "to the last month end", end: "at the end of the programme" };
 
@@ -206,6 +207,7 @@ function Focus({ row, cohortVis }: { row: LeaderRow; cohortVis: string }) {
       sub={`${row.code}, ${row.name}. ${row.decisions} decisions${row.open_breaches ? `, ${row.open_breaches} open breach${row.open_breaches > 1 ? "es" : ""}` : ""}.`}
       right={<Link className="btn" to={`/p/${row.portfolio_id}/overview`}>Open portfolio</Link>}
     >
+      <div style={{ marginBottom: 20 }}><AiSummary key={row.portfolio_id} pid={row.portfolio_id} who={row.participant ?? row.name} /></div>
       <div className="split">
       <div>
       {at.isLoading ? <Skeleton height={220} /> : at.error ? <ErrorBox error={at.error} /> : at.data ? <AttributionPanel a={at.data} label={row.code} part="summary" /> : <div className="empty">Not enough history to attribute yet.</div>}

@@ -541,7 +541,8 @@ select.field { appearance: auto; }
 
 /* ---------- tables fit their panel: headings and text cells wrap, figures never do ---------- */
 .t thead th { white-space: normal; vertical-align: bottom; line-height: 1.3; }
-.t td.l, .t tbody th, .t .wrap { white-space: normal; overflow-wrap: anywhere; }
+/* break-word, not anywhere: names wrap between words and only a single over-long word is split */
+.t td.l, .t tbody th, .t .wrap { white-space: normal; overflow-wrap: break-word; }
 .t tbody th, .t td.l { min-width: 9ch; }
 .panel:not(.flush) .t th, .panel:not(.flush) .t td { padding-left: 8px; padding-right: 8px; }
 .panel:not(.flush) .t th:first-child, .panel:not(.flush) .t td:first-child { padding-left: 0; }
@@ -576,3 +577,14 @@ select.field { appearance: auto; }
   .t td.l, .t tbody th, .t .wrap { overflow-wrap: break-word; }
   .t tbody th { min-width: 12ch; }
 }
+
+/* AI summary of a manager's reasoning */
+.ai { padding: 18px 20px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+.ai-head { display: flex; gap: 16px; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; }
+.ai-head h3 { margin: 0 0 4px; font-size: 16px; }
+.ai-text { margin-top: 14px; max-width: 78ch; line-height: 1.6; overflow-wrap: break-word; }
+.ai-text h3 { margin: 18px 0 6px; font-size: 15px; }
+.ai-text h3:first-child { margin-top: 0; }
+.ai-text p { margin: 0 0 10px; }
+.ai-text ul { margin: 0 0 10px; padding-left: 20px; }
+.ai-text li { margin: 0 0 4px; }

@@ -16,6 +16,7 @@ from sqlalchemy import text
 from shadowpf import __version__
 from shadowpf.core.settings import AuthMode, Environment, Settings, get_settings
 from shadowpf.db.session import owner_session
+from shadowpf.services import insights
 
 from .routers import admin, compliance, dev, general, ops, portfolios, review
 
@@ -114,6 +115,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "environment": settings.environment.value,
             "idle_timeout_minutes": settings.idle_timeout_minutes,
             "brand": settings.brand,
+            "ai_insights": insights.key_status(settings)["enabled"],
         }
 
     for r in (general.router, portfolios.router, review.router, compliance.router, admin.router, ops.router):

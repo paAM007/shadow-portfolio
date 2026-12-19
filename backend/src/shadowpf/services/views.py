@@ -32,6 +32,7 @@ from shadowpf.db.models import (
     PriceRow,
     RealFundDayRow,
     Scheme,
+    User,
 )
 from shadowpf.domain.analytics import compute_metrics, turnover_ratio
 from shadowpf.domain.attribution import AttributionResult, DaySegments, link
@@ -184,6 +185,7 @@ def overview(s: Session, p: Portfolio, cohort: Cohort, upto: date) -> dict[str, 
     ).all()
     return {
         "portfolio": _portfolio_head(p, cohort, scheme),
+        "manager": owner.name if p.owner_id and (owner := s.get(User, p.owner_id)) else None,
         "as_of": day.on,
         "navs": day.navs,
         "primary_plan": plan,

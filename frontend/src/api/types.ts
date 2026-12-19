@@ -11,6 +11,23 @@ export interface PublicConfig {
   environment: string;
   idle_timeout_minutes?: number;
   brand?: "ink" | "evergreen";
+  ai_insights?: boolean;
+}
+
+export interface AiSummary {
+  text: string;
+  model: string;
+  entries: number;
+  total_entries: number;
+  as_of: string;
+}
+
+export interface AiStatus {
+  enabled: boolean;
+  provider: string;
+  model: string;
+  hint: string | null;
+  store: "vault" | "file";
 }
 
 export interface CohortInfo {
@@ -86,6 +103,7 @@ export interface PortfolioHead {
 
 export interface Overview {
   portfolio: PortfolioHead;
+  manager?: string | null;
   as_of: string | null;
   navs: Record<string, Money>;
   primary_plan: string;

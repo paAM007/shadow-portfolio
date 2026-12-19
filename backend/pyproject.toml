@@ -18,6 +18,7 @@ dependencies = [
     "numpy>=2.1",
     "pyjwt[crypto]>=2.10",
     "httpx>=0.28",
+    "anthropic>=1.0",
 ]
 
 [dependency-groups]

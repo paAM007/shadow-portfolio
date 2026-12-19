@@ -6,6 +6,8 @@ Shadow Portfolio runs on one host with Docker Compose. That is enough for a pilo
 
 | Service | Image | Purpose |
 |---|---|---|
+| `vault` | OpenBao 2.7 | Holds every secret: database passwords, the sign-in key, the AI key, the Keycloak admin password. Not published on a host port. |
+| `vault-init` | OpenBao 2.7 | Initialises and unseals the vault, generates the secrets on the first start, gives each service only what it needs, and unseals the vault again if it restarts. |
 | `db` | postgres:17 | All data. Row-level security enforces who sees what. |
 | `migrate` | shadowpf-api | Creates or upgrades the schema, then exits. |
 | `api` | shadowpf-api | The REST API (`/api/v1`). It is not published on a host port; the web container proxies to it. |
@@ -20,11 +22,11 @@ The API connects to PostgreSQL as `shadowpf_app`, a role that owns nothing, so r
 
 ```sh
 cd deploy
-cp .env.example .env
-# Set POSTGRES_PASSWORD, SHADOWPF_OWNER_PASSWORD, SHADOWPF_APP_PASSWORD and SHADOWPF_DEV_SECRET,
-# each to the output of: openssl rand -hex 32
+cp .env.example .env            # settings only: there are no secrets to fill in
 docker compose --profile demo up -d --build
 ```
+
+The first start generates every secret into the vault. See [Secrets](#secrets).
 
 Demo sign-in (`SHADOWPF_AUTH_MODE=dev`) lists built-in users and needs no password. The API refuses to start in this mode when `SHADOWPF_ENVIRONMENT=production`.
 
@@ -34,7 +36,7 @@ The web app signs in with OpenID Connect, authorization code flow with PKCE, as 
 
 ### With the bundled Keycloak (trial)
 
-In `.env`, use the "Single sign-on with the bundled Keycloak" block and set `KEYCLOAK_ADMIN_PASSWORD`. Then run:
+In `.env`, use the "Single sign-on with the bundled Keycloak" block. Then run:
 
 ```sh
 docker compose --profile sso up -d --build
@@ -42,7 +44,9 @@ docker compose --profile sso up -d --build
 
 The realm `shadowpf` is imported with the five roles and the `shadowpf-web` client.
 
-1. Open http://localhost:8180, sign in as `admin` and create users.
+1. Open http://localhost:8180 and sign in as `admin`. The password was generated into the vault; read it with
+   `docker compose exec vault-init sh -c 'BAO_ADDR=http://vault:8200 BAO_TOKEN=$(sed -n "s/.*\"root_token\": *\"\([^\"]*\)\".*/\1/p" /keys/init/init.json) bao kv get -field=keycloak_admin_password -mount=secret shadowpf/bootstrap'`.
+   Then create users.
 2. Give each user one of the realm roles: `participant`, `admin`, `reviewer`, `compliance` or `operator`.
 3. If you change `WEB_PORT`, update the client's redirect URI and web origin to match.
 
@@ -69,6 +73,44 @@ Further settings:
 
 Set the redirect URI to `https://<your host>/auth/callback`.
 
+## Secrets
+
+Nothing secret is kept in `.env`, in an image, in the repository or in a log. Every secret lives in the bundled [OpenBao](https://openbao.org) vault, the open-source fork of HashiCorp Vault:
+
+| Secret | Where in the vault | Who can read it |
+|---|---|---|
+| Database passwords (`postgres`, `shadowpf_owner`, `shadowpf_app`) | `secret/shadowpf/bootstrap`, and the connection strings in `secret/shadowpf/app` | PostgreSQL gets them as files on first start; the API and worker read the connection strings |
+| Demo sign-in signing key (`dev_secret`) | `secret/shadowpf/app` | API, worker |
+| Failure alert webhook (it carries a token) | `secret/shadowpf/app` | API, worker |
+| AI key for reasoning summaries | `secret/shadowpf/ai` | API (read and replace), worker (read) |
+| Keycloak admin password | `secret/shadowpf/bootstrap` | Keycloak, as a file |
+
+How it fits together:
+
+- On the first start, `vault-init` initialises the vault, turns on its audit log (`/openbao/logs/audit.log`), and generates every secret with 256 bits of randomness. Values that are still in an older `.env` are imported once instead, so an existing database keeps its passwords; delete them from `.env` afterwards.
+- The API and the worker each sign in with their own AppRole and read only their own paths (`deploy/vault/api.hcl`, `deploy/vault/worker.hcl`). Their role id and secret id are files on a volume only that service mounts. A new secret id is issued on every start and the old ones are destroyed. Tokens last an hour.
+- PostgreSQL and Keycloak cannot talk to the vault, so they get their passwords as read-only files (`POSTGRES_PASSWORD_FILE`, ...), never as environment variables.
+- The AI key is set by a programme admin in **Administration, AI summaries**. It goes straight to the vault, is never stored in the database, never logged, and never shown again: the screen shows only its last four characters. Setting or removing it is written to the audit log.
+- The unseal key and the root token are kept in the `vault-keys` volume, which only `vault-init` mounts.
+
+To change the alert webhook, or any other stored setting:
+
+```sh
+docker compose exec vault-init sh -c 'export BAO_ADDR=http://vault:8200 BAO_TOKEN=$(sed -n "s/.*\"root_token\": *\"\([^\"]*\)\".*/\1/p" /keys/init/init.json); bao kv patch -mount=secret shadowpf/app alert_webhook_url=https://...'
+docker compose restart api worker
+```
+
+### For production
+
+The bundled set-up suits a single-host pilot. Before real use:
+
+- **Auto-unseal with your KMS or HSM** instead of a stored unseal key: add a `seal "awskms"`, `"azurekeyvault"`, `"gcpckms"`, `"pkcs11"` or `"transit"` block to `deploy/vault/config.hcl`, and drop the unseal step from `vault-init`.
+- **Revoke the root token** once set-up is done (`bao token revoke -self`), and give operators named accounts.
+- **Turn on TLS** on the vault listener if the vault runs on another host.
+- **Or use the vault you already have.** Point `SHADOWPF_VAULT_ADDR` at your company's Vault or OpenBao, create the two AppRoles with the policies above, and mount their role and secret ids at `/run/vault`.
+- **Or use a cloud secrets manager** (AWS Secrets Manager, Azure Key Vault, Google Secret Manager) through Kubernetes or Docker secrets: leave `SHADOWPF_VAULT_ADDR` unset and mount one file per setting in the folder named by `SHADOWPF_SECRETS_DIR`, named after the setting (`database_url`, `database_owner_url`, `dev_secret`, `ai_api_key`, ...). The app reads the vault first, then those files, then the environment.
+- Back up the `vault-data` volume together with the database, and keep the unseal key (or KMS access) somewhere else.
+
 ## Security settings that ship on
 
 - **Web:** a strict Content Security Policy with no inline scripts. Other settings are `frame-ancestors 'none'`, `nosniff`, no referrer, and a Permissions-Policy. Access tokens are kept in session storage and never in local storage. People are signed out after `SHADOWPF_IDLE_TIMEOUT_MINUTES` (15 by default) without activity, with a minute's warning.
@@ -82,7 +124,17 @@ Set the redirect URI to `https://<your host>/auth/callback`.
   - the API is not exposed on the host
 - **API:** OpenAPI docs are disabled in production, CORS is closed by default, and every response carries a request id.
 - **Database:** append-only triggers protect the audit log, journals, notes, fills and compliance decisions, and each chain is hash-linked. Each audit record seals who, what, when, from where and the details together, and the application's database role cannot backdate an entry. To verify the chains, run `docker compose run --rm api verify`, or use the Audit trail view.
-- **Changes are recorded:** every sign-in, order, note, compliance decision, data load, NAV close, export and admin change is written to the audit log.
+- **Secrets:** kept in the vault, never in `.env`, images or logs. See [Secrets](#secrets).
+- **Changes are recorded:** every sign-in, order, note, compliance decision, data load, NAV close, export, AI summary request and admin change is written to the audit log.
+
+## AI summaries of a manager's reasoning
+
+Off until a programme admin adds an Anthropic API key in **Administration, AI summaries**. Then:
+
+- A fund manager can ask for a summary of their own decision journal, on the Decision journal page.
+- Leadership and compliance can pick any manager on the leaderboard and ask for a summary of that manager's reasoning: what they believe, how they decide, what has worked, how disciplined their exits and overrides are, and questions for the next review.
+
+The summary is written by Claude (`claude-opus-5-5`, set with `SHADOWPF_AI_MODEL`) from the journal alone: theses, conviction, horizons, exit triggers, overrides, follow-up notes and how each decision has done against the index. Nothing else leaves the platform, and only the journal of a portfolio the person may already see. The journal is passed as data the model is told never to follow as instructions. If a request is refused on safety grounds, it is retried on another model automatically (server-side fallback). Each request is written to the audit log, and each person may ask for 20 an hour (`SHADOWPF_AI_REQUESTS_PER_HOUR`). The programme office does not see results, so it cannot ask for summaries either.
 
 Put TLS in front of `web`, using your load balancer or a reverse proxy such as nginx or Traefik.
 
@@ -100,11 +152,11 @@ Changing to a licensed real-time or end-of-day feed is a configuration change on
 
 `GET /api/v1/ops/status` (operations, admin, compliance and leadership roles) reports `ok`, `warning` or `error` with the reasons: a failed or late batch, prices, NAVs or the benchmark not loaded for the last trading day, a programme behind the calendar, or a calendar about to run out. Point your monitoring at it, or watch the Operations view. The daily batch time is `SHADOWPF_DAILY_AT` (23:15 IST by default, after AMFI's NAVs are out).
 
-To be told at once when a market data load or a daily close fails, set `SHADOWPF_ALERT_WEBHOOK_URL` to a Teams, Slack or Google Chat incoming webhook (https only). The message names the run, when it started and the error.
+To be told at once when a market data load or a daily close fails, store a Teams, Slack or Google Chat incoming webhook (https only) as `alert_webhook_url` in the vault (see [Secrets](#secrets)). The message names the run, when it started and the error.
 
 ## Backups
 
-Everything is in PostgreSQL. For example:
+Everything is in PostgreSQL, and the secrets are in the `vault-data` volume (back it up too, and keep the unseal key elsewhere). For example:
 
 ```sh
 docker compose exec -T db pg_dump -U postgres -Fc shadowpf > shadowpf-$(date +%F).dump

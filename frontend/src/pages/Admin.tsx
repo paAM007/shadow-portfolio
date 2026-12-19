@@ -1,10 +1,10 @@
 import { Welcome } from "../components/Welcome";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { del, patch, post } from "../api/client";
+import { api, del, patch, post } from "../api/client";
 import { useAdminCohort, useAdminCohorts, useAdminUsers, useMe, useSchemes } from "../api/hooks";
-import type { AdminCohort, AdminUser, Role } from "../api/types";
+import type { AdminCohort, AdminUser, AiStatus, Role } from "../api/types";
 import { ErrorBox, Loading, Panel, Seg } from "../components/ui";
 import { date, dateTime } from "../lib/format";
 
@@ -31,6 +31,54 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
       {children}
       {hint && <div className="hint">{hint}</div>}
     </label>
+  );
+}
+
+// ------------------------------------------------------------------ AI summaries
+function AiSettings() {
+  const qc = useQueryClient();
+  const st = useQuery({ queryKey: ["admin", "ai"], queryFn: () => api<AiStatus>("/admin/ai") });
+  const [key, setKey] = useState("");
+  const done = (s: AiStatus) => {
+    qc.setQueryData(["admin", "ai"], s);
+    void qc.invalidateQueries({ queryKey: ["config"] });
+    setKey("");
+  };
+  const save = useMutation({ mutationFn: () => api<AiStatus>("/admin/ai", { method: "PUT", body: JSON.stringify({ api_key: key.trim() }) }), onSuccess: done });
+  const remove = useMutation({ mutationFn: () => del<AiStatus>("/admin/ai"), onSuccess: done });
+  const valid = /^sk-ant-[A-Za-z0-9_-]{14,}$/.test(key.trim());
+  const s = st.data;
+  return (
+    <Panel
+      title="AI summaries"
+      info="Lets the managers, leadership and compliance ask AI to summarise the reasoning in a manager's decision journal. Off until a key is added."
+      sub={s ? (s.enabled ? `On. Key ending ${s.hint ?? "(hidden)"}, model ${s.model}.` : "Off. No AI key has been added.") : undefined}
+    >
+      {st.error ? <ErrorBox error={st.error} /> : !s ? <Loading rows={1} /> : s.store !== "vault" ? (
+        <div className="note note-info">This installation keeps secrets in files managed by your platform team, so the key is set there, not here.</div>
+      ) : (
+        <form
+          onSubmit={(e: FormEvent) => {
+            e.preventDefault();
+            if (valid) save.mutate();
+          }}
+          style={{ display: "grid", gap: 12, maxWidth: 560 }}
+        >
+          <Field label={s.enabled ? "Replace the Anthropic API key" : "Anthropic API key"} hint="Stored only in the secrets vault. Nobody can read it back from here, and every change is in the audit trail.">
+            <input className="field" type="password" autoComplete="off" spellCheck={false} value={key} onChange={(e) => setKey(e.target.value)} placeholder="sk-ant-…" aria-invalid={key.length > 0 && !valid} />
+          </Field>
+          <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+            <button type="submit" className="btn btn-primary" disabled={!valid || save.isPending}>{save.isPending ? "Saving" : s.enabled ? "Replace key" : "Turn on AI summaries"}</button>
+            {s.enabled && (
+              <button type="button" className="btn" disabled={remove.isPending} onClick={() => { if (window.confirm("Turn off AI summaries and delete the key from the vault?")) remove.mutate(); }}>
+                Turn off and delete key
+              </button>
+            )}
+          </div>
+          {(save.error || remove.error) && <ErrorBox error={save.error ?? remove.error} />}
+        </form>
+      )}
+    </Panel>
   );
 }
 
@@ -303,12 +351,12 @@ export function AdminPage() {
               <h1>Administration</h1>
               <p className="meta">Add people, give them roles and set up programmes. The programme office does not see results.</p>
             </div>
-            <Seg<string> label="Section" value={section === "programmes" ? "programmes" : "people"} onChange={(v) => nav(`/admin/${v}`)}
-              options={[{ value: "people", label: "People and roles" }, { value: "programmes", label: "Programmes" }]} />
+            <Seg<string> label="Section" value={section === "programmes" || section === "ai" ? section : "people"} onChange={(v) => nav(`/admin/${v}`)}
+              options={[{ value: "people", label: "People and roles" }, { value: "programmes", label: "Programmes" }, { value: "ai", label: "AI summaries" }]} />
           </div>
         </div>
       </section>
-      <main className="page"><Welcome kind="admin" />{section === "programmes" ? <Programmes /> : <People />}</main>
+      <main className="page"><Welcome kind="admin" />{section === "programmes" ? <Programmes /> : section === "ai" ? <AiSettings /> : <People />}</main>
     </>
   );
 }

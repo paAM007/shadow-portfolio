@@ -1,17 +1,41 @@
-"""Runtime settings, read from environment variables (prefix ``SHADOWPF_``).
+"""Runtime settings.
 
-Secrets are never read from files committed to the repository. In production they come from the
-environment, which the AMC fills from its vault or Kubernetes secrets.
+Plain settings come from environment variables (prefix ``SHADOWPF_``). Secrets (database passwords,
+signing keys, webhooks) come from Vault or OpenBao when ``SHADOWPF_VAULT_ADDR`` is set (see
+:mod:`shadowpf.core.vault`), else from files in ``SHADOWPF_SECRETS_DIR`` (Docker or Kubernetes secrets,
+one file per setting name), and only then from the environment. Nothing secret is committed or baked
+into an image.
 """
 
 from __future__ import annotations
 
+import os
 from enum import StrEnum
 from functools import lru_cache
 from pathlib import Path
+from typing import Any
 
 from pydantic import Field, SecretStr, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic.fields import FieldInfo
+from pydantic_settings import (
+    BaseSettings,
+    PydanticBaseSettingsSource,
+    SecretsSettingsSource,
+    SettingsConfigDict,
+)
+
+from .vault import app_secrets
+
+
+class VaultSource(PydanticBaseSettingsSource):
+    """Settings stored in Vault under ``secret/shadowpf/app``, keyed by setting name."""
+
+    def get_field_value(self, field: FieldInfo, field_name: str) -> tuple[Any, str, bool]:
+        return None, field_name, False
+
+    def __call__(self) -> dict[str, Any]:
+        known = set(self.settings_cls.model_fields)
+        return {k: v for k, v in app_secrets().items() if k in known and v != ""}
 
 
 class Environment(StrEnum):
@@ -62,6 +86,31 @@ class Settings(BaseSettings):
     alert_webhook_url: SecretStr = SecretStr("")
     # Days an override or breach may wait for a compliance decision before it is flagged as late.
     review_sla_days: int = Field(default=5, ge=1, le=60)
+    # Optional AI summaries of a manager's decision journal. Off until a key is set: an administrator
+    # puts it in Vault from the app, or (without Vault) the platform team mounts it as a secret file.
+    ai_provider: str = Field(default="anthropic", pattern=r"^(anthropic)$")
+    ai_model: str = "claude-opus-5-5"
+    ai_api_key: SecretStr = SecretStr("")
+    ai_requests_per_hour: int = Field(default=20, ge=1, le=500)  # per person
+
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls: type[BaseSettings],
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        # First wins: Vault, then mounted secret files, then the environment.
+        sources: list[PydanticBaseSettingsSource] = [init_settings, VaultSource(settings_cls)]
+        secrets_dir = os.environ.get("SHADOWPF_SECRETS_DIR", "")
+        if secrets_dir and Path(secrets_dir).is_dir():
+            sources.append(
+                SecretsSettingsSource(settings_cls, secrets_dir=secrets_dir, case_sensitive=False, env_prefix="")
+            )
+        sources.append(env_settings)
+        return tuple(sources)
 
     @model_validator(mode="after")
     def _safe_defaults(self) -> Settings:

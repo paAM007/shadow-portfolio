@@ -45,6 +45,7 @@ uv run ruff check src tests && uv run ruff format --check src tests && uv run my
 To run the API with the demo data, use a database `shadowpf` created the same way:
 
 ```sh
+# Local development only: without SHADOWPF_VAULT_ADDR the app reads secrets from the environment.
 export SHADOWPF_AUTH_MODE=dev SHADOWPF_DEV_SECRET=$(openssl rand -hex 32)
 uv run shadowpf migrate && uv run shadowpf seed-demo && uv run shadowpf serve --port 8000
 ```

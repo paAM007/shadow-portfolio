@@ -53,7 +53,7 @@ You need Docker with Compose.
 
 ```sh
 cd deploy
-cp .env.example .env        # fill in the three passwords and SHADOWPF_DEV_SECRET (openssl rand -hex 32)
+cp .env.example .env        # settings only: every secret is generated into the bundled vault
 docker compose --profile demo up -d --build
 ```
 
