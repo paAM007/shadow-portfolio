@@ -292,6 +292,7 @@ export function ReviewPage() {
     { key: "ir", label: "Info ratio", value: (r) => (r.kind === "real_fund" && vs === "fund" ? null : r.information_ratio), render: (r) => (r.kind === "real_fund" && vs === "fund" ? "—" : ratio(r.information_ratio)) },
     { key: "mdd", label: "Max drawdown", value: (r) => r.max_drawdown, render: (r) => pct(r.max_drawdown, 1) },
     { key: "te", label: "Tracking error", value: (r) => r.tracking_error, render: (r) => (r.kind === "real_fund" && vs === "fund" ? "—" : pct(r.tracking_error, 1)) },
+    { key: "as", label: "Active share", value: (r) => r.active_share, render: (r) => (r.active_share == null ? "—" : pct(r.active_share, 0)) },
     { key: "turn", label: "Turnover", value: (r) => r.turnover, render: (r) => (r.turnover == null ? "—" : pct(r.turnover, 0)) },
     { key: "hit", label: "Hit rate", value: (r) => r.hit_rate, render: (r) => (r.hit_rate == null ? "—" : pct(r.hit_rate, 0)) },
     { key: "br", label: "Breaches", value: (r) => r.breaches, render: (r) => (r.open_breaches ? <span className="tag tag-bad">{r.breaches}, {r.open_breaches} open</span> : r.breaches), className: () => "" },
@@ -348,9 +349,9 @@ export function ReviewPage() {
           {focusRow ? <Focus row={focusRow} cohortVis={cohort?.reviewer_visibility ?? "live"} /> : <Panel className="s5"><div className="empty">No shadow portfolios yet.</div></Panel>}
           <Panel flush className="s12" title="Leaderboard" sub={`Ranked by ${RANK_LABEL[d.rank_by].toLowerCase()}${d.rank_by === "return" ? " since the start" : ""}. Excess return is annualised against ${d.comparison_label}; the 90% range comes from a block bootstrap of daily returns. Select a row to focus.`}
             right={<Seg<RankBy> label="Rank by" value={rankBy} onChange={setRankBy} options={(Object.keys(RANK_LABEL) as RankBy[]).map((k) => ({ value: k, label: RANK_LABEL[k] }))} />}>
-            <SortTable key={rankBy} rows={rows} cols={cols} rowKey={(r) => r.portfolio_id} initial={{ key: "rank", dir: 1 }} selected={focusId} onRowClick={(r) => r.kind === "shadow" && setFocus(r.portfolio_id)} minWidth={1240} caption="Leaderboard" />
+            <SortTable key={rankBy} rows={rows} cols={cols} rowKey={(r) => r.portfolio_id} initial={{ key: "rank", dir: 1 }} selected={focusId} onRowClick={(r) => r.kind === "shadow" && setFocus(r.portfolio_id)} minWidth={1320} caption="Leaderboard" />
             <div className="small muted" style={{ padding: "10px 16px" }}>
-              {plain(shadow[0]?.sessions ?? 0, 0)} sessions. Returns are for the {"Direct"} plan after TER and trading costs. Names are shown only to leadership and compliance.
+              {plain(shadow[0]?.sessions ?? 0, 0)} sessions. Returns are for the Direct plan after TER and trading costs. Active share is how much of the portfolio differs from the real fund today (0% a copy, 100% nothing in common). Names are shown only to leadership and compliance.
             </div>
           </Panel>
           <Breaches cid={cid} />

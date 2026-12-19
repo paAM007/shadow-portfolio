@@ -27,11 +27,13 @@ The screenshots use the built-in demo programme. Its market, companies, fund and
 
 ## What leadership gets
 
-- A leaderboard against the real fund or the index. Excess return comes with a 90% range from a block bootstrap, so luck is not mistaken for skill.
-- Risk and return for every portfolio: volatility, Sharpe, Sortino, maximum drawdown, tracking error, information ratio, beta and alpha.
+- A leaderboard against the real fund or the index, ranked by return, excess return, information ratio or Sharpe. Excess return comes with a 90% range from a block bootstrap and a plain verdict (clearly ahead, clearly behind, too close to call), so luck is not mistaken for skill.
+- A one-page board report that prints to A4 or saves as PDF.
+- Risk and return for every portfolio: volatility, Sharpe, Sortino, maximum drawdown, tracking error, information ratio, beta, alpha and active share against the real fund.
 - Brinson-Fachler attribution against the real fund, linked over the period. It splits the result into allocation, selection, costs and timing.
 - Decision quality. Did higher-conviction calls do better? How often did each person beat the benchmark from the day of the decision? How often did they override a house limit?
-- A tamper-evident record. The audit log and every decision journal are append-only and hash-chained. They can be verified in the app or independently from an export.
+- A compliance queue. Every house-limit override and breach gets a signed decision: accepted, action required (the fund manager is told what to fix) or escalated.
+- A tamper-evident record. The audit log and every decision journal are append-only and hash-chained, and each audit record seals who, what and when. They can be verified in the app or independently from an export.
 
 ## Who sees what
 
@@ -39,9 +41,9 @@ The screenshots use the built-in demo programme. Its market, companies, fund and
 |---|---|
 | Participant | Their own portfolio, the real fund's asset mix (or holdings, if the programme allows), and nobody else's portfolio or name |
 | Reviewer (leadership) | Every portfolio and the leaderboard. Results can be live, as of the last month end, or only at the end |
-| Compliance | Everything, read only, plus the audit trail |
-| Programme admin | Users, roles and programmes |
-| Platform operator | Data loads and audit verification |
+| Compliance | Everything, plus the compliance queue where they record decisions, and the audit trail |
+| Programme admin | People, roles and programmes, from the Administration view; never results |
+| Platform operator | The Operations view: batch runs and data freshness, plus the audit trail |
 
 These rules are enforced in the database with PostgreSQL row-level security, not only in the web app.
 
@@ -72,10 +74,10 @@ For real use with single sign-on, a live market data feed and your own scheme, s
 - API and engine: Python 3.12+, FastAPI, SQLAlchemy and PostgreSQL. Money uses decimal arithmetic throughout.
 - Web app: React, TypeScript and ECharts.
 - Sign-in: OIDC with PKCE. It works with Keycloak (bundled), Entra ID, Okta and others.
-- Tests: over 110 backend tests, including row-level security, the hash chains and the full API, plus front-end tests. CI runs ruff, mypy (strict), pytest against PostgreSQL, the web build, and CodeQL.
+- Tests: over 130 backend tests, including row-level security, the hash chains, compliance decisions and the full API, plus front-end tests. CI runs ruff, mypy (strict), pytest against PostgreSQL, the web build, and CodeQL.
 
 ## Status
 
-This is version 0.1, the first complete version. It has not yet been run against a live NSE or AMFI feed in production. The parsers are written against the published file layouts and tested on fixtures. Review the rule pack with your compliance team before a live programme.
+Version 0.2. The NSE end-of-day and AMFI NAV adapters have been run against the live files (December 2026: 3,462 equities, about 30,000 derivative contracts and 169 index closes from NSE; 14,540 schemes from AMFI), but not yet in a production programme. Total-return index levels, registrar flows, debt valuations and the instrument master still come from the AMC's own sources (see [data.md](docs/data.md)). Review the rule pack with your compliance team before a live programme.
 
 Not affiliated with SEBI, AMFI, NSE, BSE or any asset management company. Licensed under [Apache 2.0](LICENSE).

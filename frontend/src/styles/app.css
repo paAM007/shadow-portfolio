@@ -70,9 +70,6 @@ input, textarea, select { font-family: inherit; font-size: 14px; }
 .programme .n { white-space: nowrap; }
 .who { flex-shrink: 0; margin-left: auto; }
 .appbar nav.seg + .who { margin-left: 0; }
-@media (max-width: 1320px) { .programme .pname { display: none; } }
-@media (max-width: 1100px) { .programme, .who .wname { display: none; } }
-@media (max-width: 760px) { .appbar { flex-wrap: wrap; gap: 8px 12px; padding: 8px 12px; } .appbar nav.seg { order: 3; width: 100%; margin-left: 0; } .page { padding: 16px 12px 40px; } .head { padding: 14px 12px 0; } }
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 15px; letter-spacing: -0.01em; color: var(--bar-text); text-decoration: none; }
 .programme { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--bar-muted); }
 .banner { padding: 8px 24px; font-size: 13px; border-bottom: 1px solid var(--line); }
@@ -221,6 +218,26 @@ input, textarea, select { font-family: inherit; font-size: 14px; }
 .sheet h2 { font-size: 15px; margin: 22px 0 8px; }
 .bullets { margin: 0; padding-left: 18px; line-height: 1.6; }
 .bullets li { margin-bottom: 6px; }
+
+/* narrow screens: these come last so they win over the base rules above */
+@media (max-width: 1320px) { .programme .pname { display: none; } }
+@media (max-width: 1100px) { .programme, .who .wname { display: none; } }
+@media (max-width: 760px) {
+  .appbar { flex-wrap: wrap; gap: 8px 12px; padding: 8px 12px; }
+  .appbar nav.seg { order: 3; width: 100%; margin-left: 0; }
+  .page { padding: 16px 12px 40px; }
+  .head { padding: 14px 12px 0; }
+  .banner { padding: 8px 12px; }
+  .kpis { gap: 12px 24px; }
+  .kpi-value { font-size: 19px; }
+  .head h1 { font-size: 20px; }
+  .item-head { flex-direction: column; }
+  .add-row { grid-template-columns: 1fr; }
+  .filters .field { min-width: 0; width: 100%; }
+  .filters label { flex: 1 1 140px; }
+  .sheet { padding: 16px; }
+  .toast { left: 12px; right: 12px; bottom: 12px; }
+}
 
 @media print {
   @page { size: A4 landscape; margin: 12mm; }

@@ -97,6 +97,10 @@ export interface Overview {
   liquid_assets: Money;
   limits: { total: number; breach: number; warn: number; open_breaches: Breach[] };
   stale_prices: string[];
+  compliance?: {
+    action_required: { kind: "override" | "breach"; id: string; title: string; comment: string; at: string }[];
+    escalated: number;
+  };
   fund_mix: { as_of: string; buckets: Record<string, number>; disclosure: string | null } | null;
   viewer: { owner: boolean; can_trade: boolean };
 }
@@ -294,6 +298,7 @@ export interface LeaderRow extends RiskSet {
   excess_ci_low: number;
   excess_ci_high: number;
   turnover: number | null;
+  active_share: number | null;
   breaches: number;
   open_breaches: number;
   decisions: number;

@@ -2,7 +2,7 @@ import { NavLink, useParams } from "react-router-dom";
 import { useOverview } from "../api/hooks";
 import type { Overview } from "../api/types";
 import { ErrorBox, Kpi, Loading } from "../components/ui";
-import { crore, date, money, pct, pp, ratio, tone } from "../lib/format";
+import { crore, date, dateTime, money, pct, pp, ratio, tone } from "../lib/format";
 import { HoldingsTab } from "./portfolio/Holdings";
 import { JournalTab } from "./portfolio/Journal";
 import { LiquidityTab } from "./portfolio/Liquidity";
@@ -77,10 +77,24 @@ export function PortfolioPage() {
   if (o.isLoading) return <div className="page"><Loading /></div>;
   if (o.error || !o.data) return <div className="page"><ErrorBox error={o.error} /></div>;
   if (!o.data.as_of) return <div className="page"><div className="note note-info">This portfolio has no results yet.</div></div>;
+  const asks = o.data.compliance?.action_required ?? [];
   return (
     <>
       <Header o={o.data} pid={pid} tab={tab} />
       <main className="page">
+        {asks.length > 0 && (
+          <div className="note note-warn" role="status" style={{ marginTop: 0, marginBottom: 16 }}>
+            <b>Compliance asks you to act on {asks.length === 1 ? "one item" : `${asks.length} items`}.</b>
+            <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>
+              {asks.slice(0, 3).map((a) => (
+                <li key={`${a.kind}-${a.id}`}>
+                  <b>{a.title}</b>: {a.comment} <span className="small">({dateTime(a.at)})</span>
+                  {a.kind === "override" && <> <NavLink to={`/p/${pid}/journal`}>Add a note to the journal</NavLink></>}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         {tab === "overview" && <OverviewTab pid={pid} o={o.data} />}
         {tab === "holdings" && <HoldingsTab pid={pid} />}
         {tab === "liquidity" && <LiquidityTab pid={pid} o={o.data} />}

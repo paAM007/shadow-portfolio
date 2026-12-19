@@ -295,6 +295,11 @@ REVIEW_TEXT = {
     "action_required": [
         "Second override of this house limit in a month. Bring the portfolio back inside the limit and "
         "explain the plan in a journal note.",
+        "The reason does not say when the limit will be restored. Add a dated cure plan to the journal.",
+    ],
+    "escalated": [
+        "Hard-to-sell position is now a material share of the book; sent to the CIO for a decision on "
+        "whether to keep it.",
     ],
 }
 
@@ -327,7 +332,8 @@ def _demo_reviews(
         if (kind, sid) in done:
             continue
         done.add((kind, sid))
-        decision = "action_required" if rng.random() < 0.12 else "accepted"
+        roll = rng.random()
+        decision = "escalated" if roll < 0.03 else "action_required" if roll < 0.15 else "accepted"
         texts = REVIEW_TEXT[decision]
         comment = texts[int(rng.integers(len(texts)))]
         when = ist(day, 11, min(59, 2 * k))

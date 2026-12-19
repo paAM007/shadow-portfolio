@@ -71,7 +71,8 @@ Set the redirect URI to `https://<your host>/auth/callback`.
 
 ## Security settings that ship on
 
-- **Web:** a strict Content Security Policy with no inline scripts. Other settings are `frame-ancestors 'none'`, `nosniff`, no referrer, and a Permissions-Policy. Access tokens are kept in session storage and never in local storage.
+- **Web:** a strict Content Security Policy with no inline scripts. Other settings are `frame-ancestors 'none'`, `nosniff`, no referrer, and a Permissions-Policy. Access tokens are kept in session storage and never in local storage. People are signed out after `SHADOWPF_IDLE_TIMEOUT_MINUTES` (15 by default) without activity, with a minute's warning.
+- **Rate limits:** nginx allows 20 API requests a second per address (bursts to 80) and 10 demo sign-ins a minute; beyond that it answers 429. Behind a load balancer, set `real_ip_header` and `set_real_ip_from` in `frontend/nginx.conf.template` so limits apply to the person, not the balancer.
 - **Containers:**
   - read-only root filesystems
   - all capabilities dropped
@@ -79,8 +80,8 @@ Set the redirect URI to `https://<your host>/auth/callback`.
   - non-root users
   - the API is not exposed on the host
 - **API:** OpenAPI docs are disabled in production, CORS is closed by default, and every response carries a request id.
-- **Database:** append-only triggers protect the audit log, journals, notes and fills, and each is hash-chained. To verify the chains, run `docker compose run --rm api verify`, or use the Audit view.
-- **Changes are recorded:** every order, note, data load, NAV close and admin change is written to the audit log.
+- **Database:** append-only triggers protect the audit log, journals, notes, fills and compliance decisions, and each chain is hash-linked. Each audit record seals who, what, when, from where and the details together, and the application's database role cannot backdate an entry. To verify the chains, run `docker compose run --rm api verify`, or use the Audit trail view.
+- **Changes are recorded:** every sign-in, order, note, compliance decision, data load, NAV close, export and admin change is written to the audit log.
 
 Put TLS in front of `web`, using your load balancer or a reverse proxy such as nginx or Traefik.
 
@@ -89,6 +90,10 @@ Put TLS in front of `web`, using your load balancer or a reverse proxy such as n
 The default adapter is `nse_eod`. It uses NSE's free end-of-day files and AMFI NAVs. The files adapter reads CSVs from the data folder, `deploy/data`, which is mounted read-only. A vendor plug-in can be added with a Python entry point. See [data.md](data.md).
 
 Changing to a different feed is a configuration change only: set `SHADOWPF_MARKET_DATA_ADAPTER`.
+
+## Monitoring
+
+`GET /api/v1/ops/status` (operations, admin, compliance and leadership roles) reports `ok`, `warning` or `error` with the reasons: a failed or late batch, prices, NAVs or the benchmark not loaded for the last trading day, a programme behind the calendar, or a calendar about to run out. Point your monitoring at it, or watch the Operations view. The daily batch time is `SHADOWPF_DAILY_AT` (19:30 IST by default).
 
 ## Backups
 

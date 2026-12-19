@@ -185,6 +185,7 @@ def parse_fo(
             expiries.setdefault(r["TckrSymb"], []).append(_date(r["XpryDt"]))
     keep_exp = {s: set(sorted(set(v))[:max_expiries]) for s, v in expiries.items()}
     instruments, bars, notes = [], {}, []
+    unknown: dict[str, int] = {}  # one note per underlying, not one per contract
     for r in rows:
         kind = r["FinInstrmTp"]
         cls = FO_CLASS.get(kind)
@@ -197,7 +198,7 @@ def parse_fo(
         index_under = cls in (AssetClass.INDEX_FUTURE, AssetClass.INDEX_OPTION)
         under = INDEX_UNDERLYINGS.get(sym) if index_under else stock_isin.get(sym)
         if under is None:
-            notes.append(f"{sym}: unknown underlying, skipped")
+            unknown[sym] = unknown.get(sym, 0) + 1
             continue
         strike = _dec(r["StrkPric"]) if kind in ("IDO", "STO") else None
         opt = r["OptnTp"] if kind in ("IDO", "STO") else None
@@ -230,6 +231,9 @@ def parse_fo(
         )
         # TtlTradgVol as published (underlying units); used only for liquidity estimates.
         bars[iid] = Bar(close=price, volume=_dec(r["TtlTradgVol"]) or Decimal(0), vwap=None)
+    notes += [
+        f"{sym}: unknown underlying, {n} contract{'s' if n > 1 else ''} skipped" for sym, n in sorted(unknown.items())
+    ]
     return instruments, bars, notes
 
 

@@ -66,7 +66,7 @@ export function ReportPage() {
         <section>
           <h2>Managers, ranked by information ratio against the real fund</h2>
           <div className="scroll-x">
-          <table className="t" style={{ minWidth: 980 }}>
+          <table className="t" style={{ minWidth: 1040 }}>
             <thead>
               <tr>
                 <th scope="col">#</th>
@@ -77,6 +77,7 @@ export function ReportPage() {
                 <th scope="col" className="l">Skill or luck?</th>
                 <th scope="col">vs index</th>
                 <th scope="col">Info ratio</th>
+                <th scope="col">Active share</th>
                 <th scope="col">Max drawdown</th>
                 <th scope="col">Breaches</th>
               </tr>
@@ -92,6 +93,7 @@ export function ReportPage() {
                   <td className="l"><VerdictTag v={r.verdict} /></td>
                   <td className={`n ${tone(benchRows.get(r.portfolio_id)?.excess_return)}`}>{pp(benchRows.get(r.portfolio_id)?.excess_return, 2)}</td>
                   <td className="n">{ratio(r.information_ratio)}</td>
+                  <td className="n">{r.active_share == null ? "—" : pct(r.active_share, 0)}</td>
                   <td className="n">{pct(r.max_drawdown, 1)}</td>
                   <td className="n">{r.breaches}{r.open_breaches ? <span className="neg"> ({r.open_breaches} open)</span> : ""}</td>
                 </tr>
@@ -107,6 +109,7 @@ export function ReportPage() {
                   <td className="n">—</td>
                   <td />
                   <td className={`n ${tone(benchRows.get(fund.portfolio_id)?.excess_return)}`}>{pp(benchRows.get(fund.portfolio_id)?.excess_return, 2)}</td>
+                  <td className="n">—</td>
                   <td className="n">—</td>
                   <td className="n">{pct(fund.max_drawdown, 1)}</td>
                   <td className="n">—</td>

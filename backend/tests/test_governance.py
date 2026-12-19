@@ -176,6 +176,33 @@ def test_participant_sees_compliance_decisions_on_own_journal(client: TestClient
     assert all("compliance" in b for b in limits["breaches"])
 
 
+def test_fund_manager_is_told_what_compliance_wants_fixed(client: TestClient) -> None:
+    comp = login(client, "demo:compliance")
+    cid = _cohort_id(client, comp)
+    item = next(
+        i
+        for i in client.get(f"/api/v1/cohorts/{cid}/compliance", headers=comp).json()["items"]
+        if i["kind"] == "override"
+    )
+    h = login(client, f"demo:{item['code'].lower()}")
+    pid = item["portfolio_id"]
+    ask = "Bring liquid assets back above 3% by Friday and note how."
+    r = client.post(
+        "/api/v1/compliance/reviews",
+        json={"kind": "override", "subject_id": item["id"], "decision": "action_required", "comment": ask},
+        headers=comp,
+    )
+    assert r.status_code == 201
+    o = client.get(f"/api/v1/portfolios/{pid}/overview", headers=h).json()
+    mine = [a for a in o["compliance"]["action_required"] if a["id"] == item["id"]]
+    assert mine and mine[0]["comment"] == ask and mine[0]["title"] == item["title"]
+    # ...and no one else is.
+    other = login(client, "demo:p-12" if item["code"] != "P-12" else "demo:p-11")
+    opid = client.get("/api/v1/me", headers=other).json()["portfolios"][0]["id"]
+    asks = client.get(f"/api/v1/portfolios/{opid}/overview", headers=other).json()["compliance"]["action_required"]
+    assert all(a["id"] != item["id"] for a in asks)
+
+
 # ------------------------------------------------------------------------------------ operations
 def test_operations_status(client: TestClient) -> None:
     from shadowpf.db.session import owner_session
@@ -207,6 +234,21 @@ def test_leaderboard_can_rank_by_risk_adjusted_return(client: TestClient) -> Non
     assert board["rank_by"] == "information_ratio"
     assert all(r["verdict"] in ("ahead", "behind", "inconclusive", "too_early") for r in shadow)
     assert board["clearly_ahead"] == sum(1 for r in shadow if r["verdict"] == "ahead")
+    # Active share against the real fund: every manager has moved away from the copy they started with.
+    assert all(0 < r["active_share"] < 1 for r in shadow)
+    assert next(r for r in board["rows"] if r["kind"] == "real_fund")["active_share"] is None
+    assert board["comparison_label"] == "Demo Flexi Cap Fund"
+    bench = client.get(f"/api/v1/cohorts/{cid}/leaderboard", params={"vs": "benchmark"}, headers=cio).json()
+    assert bench["comparison_label"] == "Nifty 500 TRI"
+
+
+def test_active_share_is_half_the_absolute_weight_difference() -> None:
+    from shadowpf.services.views import active_share
+
+    fund = {"A": 0.5, "B": 0.5}
+    assert active_share([{"id": "A", "w": "0.5"}, {"id": "B", "w": "0.5"}], fund) == 0
+    assert active_share([{"id": "C", "w": "1"}], fund) == 1
+    assert abs(active_share([{"id": "A", "w": "0.7"}, {"id": "C", "w": "0.3"}], fund) - 0.5) < 1e-12
 
 
 # ------------------------------------------------------------------------------------ admin

@@ -55,7 +55,14 @@ The programme starts from the real fund's state on the start date:
 
 ## 5. Create the programme and add participants
 
-Programme setup is done through the admin API for now. An admin screen is on the roadmap. With an access token for your admin user (`$T`):
+Sign in as a programme admin and open **Administration**.
+
+- **People and roles:** add each person with their identity provider's subject (the `sub` claim), name and work email, and give them roles: fund manager, leadership, compliance, operations or programme admin. People who sign in before you add them appear here with no role.
+- **Programmes:** choose **New programme**, pick the scheme, the dates (at least a year apart) and the visibility settings, then add each fund manager with a short portfolio name. The programme stays a draft until you start it.
+
+Admins see who is in a programme, never portfolios or results. Every change is recorded in the audit trail.
+
+The same steps can be scripted against the admin API. With an access token for your admin user (`$T`):
 
 ```sh
 API=https://shadowpf.example.com/api/v1
@@ -91,6 +98,8 @@ Give leadership the `reviewer` role and the compliance team `compliance`. You ca
 
 ## 6. Start
 
+Choose **Start programme** in Administration, or:
+
 ```sh
 curl -sX POST $API/admin/cohorts/<cohort id>/start -H "Authorization: Bearer $T"
 ```
@@ -105,9 +114,11 @@ If data for a day is missing, the run stops at that day and resumes the next eve
 ## During the programme
 
 - Participants trade from the order ticket. Each order needs a thesis of at least 40 characters, a conviction from 1 to 5, a horizon and an exit trigger. Breaching a soft limit also needs a reason. Participants can add follow-up notes but cannot edit or delete anything.
-- Leadership watches the Leadership view, subject to `reviewer_visibility`.
-- Compliance can verify the audit log and every journal at any time, from the Audit view or with `sp verify`. They can also export the chain to check it outside the platform.
+- Leadership watches the Leadership view, subject to `reviewer_visibility`. The league table can be ranked by return, excess return, information ratio or Sharpe, and each manager carries a verdict from the 90% range: clearly ahead, clearly behind, or too close to call. **Board report** gives a one-page summary that prints to A4 or saves as PDF.
+- Compliance works through the **Compliance** queue. Every house-limit override and every limit breach needs a decision: accepted, action required (the fund manager sees the request at the top of their portfolio) or escalated (to the CIO or risk committee). Each decision needs a written reason, is signed with the reviewer's name, and is recorded in the audit trail. Decisions can be revisited; the history is kept.
+- Compliance can verify the audit log and every journal at any time, from the Audit trail view or with `sp verify`, filter it by person, portfolio, action and date, and export the chain to check it outside the platform. Sign-ins and exports of results or of the audit trail are recorded too.
+- Operations watches the **Operations** view: each batch run, the latest date loaded for prices, NAVs and the benchmark, programmes that have fallen behind the calendar, and equities still without a sector. Staff see a banner across the app when data is stale or a run failed.
 
 ## At the end
 
-Close the programme with `PATCH /admin/cohorts/{id}` and `{"status": "closed"}`. The leaderboard exports to CSV from the Leadership view. Results, journals and the audit trail stay available read-only.
+Close the programme from Administration (or `PATCH /admin/cohorts/{id}` with `{"status": "closed"}`). Its settings become final. The leaderboard exports to CSV from the Leadership view. Results, journals and the audit trail stay available read-only.

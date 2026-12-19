@@ -208,7 +208,29 @@ def overview(s: Session, p: Portfolio, cohort: Cohort, upto: date) -> dict[str, 
             "open_breaches": [_breach_json(b) for b in open_breaches],
         },
         "stale_prices": summary.get("stale_prices", []),
+        "compliance": _compliance_asks(s, p),
     }
+
+
+def _compliance_asks(s: Session, p: Portfolio) -> dict[str, Any]:
+    """What compliance has asked this fund manager to act on, newest first."""
+    asks = []
+    escalated = 0
+    for key, r in reviews_for_portfolio(s, p.id).items():
+        if r["decision"] == "escalated":
+            escalated += 1
+        if r["decision"] != "action_required":
+            continue
+        kind, _, sid = key.partition(":")
+        if kind == "override":
+            e = s.get(JournalEntryRow, sid)
+            title = e.summary if e else sid
+        else:
+            b = s.get(BreachRow, int(sid)) if sid.isdigit() else None
+            title = f"{b.rule_name} breach{f', {b.subject}' if b and b.subject else ''}" if b else sid
+        asks.append({"kind": kind, "id": sid, "title": title, "comment": r["comment"], "at": r["at"]})
+    asks.sort(key=lambda a: a["at"], reverse=True)
+    return {"action_required": asks, "escalated": escalated}
 
 
 def _portfolio_head(p: Portfolio, cohort: Cohort, scheme: Scheme) -> dict[str, Any]:
@@ -568,6 +590,16 @@ RANK_KEYS = {
 }
 
 
+def active_share(holdings: list[dict[str, Any]], fund_w: dict[str, float]) -> float:
+    """How much of the portfolio differs from the real fund: half the sum of absolute weight differences.
+
+    0 is an exact copy, 1 shares nothing. Derivatives count at their exposure weight, as in the holdings view.
+    """
+    mine = {h["id"]: float(h["w"]) for h in holdings}
+    ids = set(mine) | set(fund_w)
+    return 0.5 * sum(abs(mine.get(i, 0.0) - fund_w.get(i, 0.0)) for i in ids)
+
+
 def verdict(ci_low: float | None, ci_high: float | None) -> str:
     """What the 90% range says about skill: clearly ahead, clearly behind, or not yet distinguishable from luck."""
     if ci_low is None or ci_high is None:
@@ -585,6 +617,9 @@ def leaderboard(s: Session, cohort: Cohort, upto: date, vs: str, rank_by: str = 
     portfolios = s.scalars(select(Portfolio).where(Portfolio.cohort_id == cohort.id).order_by(Portfolio.code)).all()
     rows: list[dict[str, Any]] = []
     common_dates: list[date] | None = None
+    fund_p = next((p for p in portfolios if p.kind == "real_fund"), None)
+    fund_day = _day(s, fund_p.id, upto) if fund_p else None
+    fund_w = {h["id"]: float(h["w"]) for h in fund_day.holdings} if fund_day else None
     for p in portfolios:
         dates, navs = nav_series(s, p.id, upto)
         if len(dates) < 3:
@@ -630,6 +665,7 @@ def leaderboard(s: Session, cohort: Cohort, upto: date, vs: str, rank_by: str = 
                 "returns": _returns(navs, dates),
                 **m.as_dict(),
                 "turnover": turnover,
+                "active_share": active_share(day.holdings, fund_w) if day and fund_w and p.kind == "shadow" else None,
                 "breaches": breaches[0],
                 "open_breaches": breaches[1],
                 "decisions": decisions,

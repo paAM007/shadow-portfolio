@@ -1,6 +1,6 @@
 [project]
 name = "shadowpf"
-version = "0.1.0"
+version = "0.2.0"
 description = "Shadow Portfolio: paper portfolios that mirror a real mutual fund scheme's AUM, flows, costs and SEBI limits."
 readme = "README.md"
 license = "Apache-2.0"
