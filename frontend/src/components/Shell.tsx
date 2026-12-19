@@ -6,15 +6,13 @@ import type { CohortInfo, Me, PublicConfig } from "../api/types";
 import { initials } from "../lib/format";
 import { applyTheme, storedTheme, type Theme } from "../lib/theme";
 
+/** The real fund's line in saffron and its shadow in teal, offset below it. */
 export function Logo({ size = 28 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 28 28" aria-hidden="true">
-      <defs>
-        <linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#ffc24d" /><stop offset="1" stopColor="#f08a24" /></linearGradient>
-      </defs>
-      <rect width="28" height="28" rx="7" fill="url(#lg)" />
-      <path d="M5 19 L11 12.5 L15.5 15.5 L23 7.5" fill="none" stroke="#1a1204" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M5 23 L11 17.5 L15.5 20 L23 13" fill="none" stroke="#1a1204" strokeOpacity=".45" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" strokeDasharray="1 3.4" />
+      <rect width="28" height="28" rx="7" fill="#1c2b4d" />
+      <path d="M5 18.5 L11 12 L15.5 15 L23 7.5" fill="none" stroke="#f0a820" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M5 22.5 L11 16 L15.5 19 L23 11.5" fill="none" stroke="#3fc1bf" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }
@@ -93,7 +91,7 @@ function Freshness({ m }: { m: Me }) {
   const first = o.problems.find((p) => p.severity === "error") ?? o.problems[0];
   return (
     <div className={`banner ${o.level === "error" ? "banner-bad" : "banner-warn"}`} role="status">
-      <b>{o.level === "error" ? "Daily run failed" : "Data delayed"}</b> {first?.text}
+      <b>{o.level === "error" ? "The daily run failed." : "Data is delayed."}</b> {first?.text}
       {o.problems.length > 1 ? ` (+${o.problems.length - 1})` : ""}
       {canOps && <> <Link to="/ops">Operations</Link></>}
     </div>
@@ -123,7 +121,7 @@ export function Shell({ cfg }: { cfg: PublicConfig }) {
   if (has("compliance", "operator")) items.push({ key: "audit", label: "Audit trail", to: "/audit", on: at("/audit") });
   if (has("operator", "admin")) items.push({ key: "ops", label: "Operations", to: "/ops", on: at("/ops") });
   if (has("admin")) items.push({ key: "admin", label: "Administration", to: "/admin/people", on: at("/admin") });
-  const role = m ? (mine ? `${mine.code} · Fund manager` : has("reviewer") ? "Leadership" : has("compliance") ? "Compliance" : has("admin") ? "Programme office" : has("operator") ? "Operations" : "") : "";
+  const role = m ? (mine ? `${mine.code}, fund manager` : has("reviewer") ? "Leadership" : has("compliance") ? "Compliance" : has("admin") ? "Programme office" : has("operator") ? "Operations" : "") : "";
 
   return (
     <div className="app">
@@ -131,7 +129,7 @@ export function Shell({ cfg }: { cfg: PublicConfig }) {
       <aside className="side">
         <NavLink to="/" className="brand">
           <Logo />
-          <span><b>Shadow</b> Portfolio</span>
+          <span><b>Shadow Portfolio</b></span>
         </NavLink>
         <nav aria-label="Views" className="side-nav">
           {items.map((i) => (
@@ -146,7 +144,7 @@ export function Shell({ cfg }: { cfg: PublicConfig }) {
             <div className="side-cap">Programme</div>
             <div className="pname">{cohort.name}</div>
             <span className="progress" aria-hidden="true"><span style={{ width: `${(100 * prog.day) / prog.total}%` }} /></span>
-            <div className="n small">Day {prog.day} / {prog.total}</div>
+            <div className="n small">Day {prog.day} of {prog.total}</div>
           </div>
         )}
         {m && (

@@ -87,10 +87,10 @@ function Entry({ pid, e, owner }: { pid: string; e: JournalEntry; owner: boolean
           {e.override_reason && <span className="tag tag-warn">House limit overridden</span>}
           {e.override_reason && <ReviewTag brief={e.compliance} />}
         </div>
-        <span className="small muted n">#{e.seq} · {dateTime(e.created_at)}</span>
+        <span className="small muted n">#{e.seq}, {dateTime(e.created_at)}</span>
       </div>
       <p style={{ margin: "10px 0 0", lineHeight: 1.55, maxWidth: 900 }}>{e.thesis}</p>
-      <dl style={{ display: "grid", gridTemplateColumns: "110px 130px minmax(0,1.3fr) minmax(0,1fr)", gap: "10px 24px", margin: "12px 0 0", fontSize: 13 }}>
+      <dl className="facts">
         <div><dt className="muted small">Conviction</dt><dd style={{ margin: "4px 0 0" }}><Conviction n={e.conviction} /></dd></div>
         <div><dt className="muted small">Horizon</dt><dd style={{ margin: "4px 0 0" }}>{HORIZON_LABEL[e.horizon] ?? e.horizon}</dd></div>
         <div><dt className="muted small">Would prove me wrong</dt><dd style={{ margin: "4px 0 0" }}>{e.exit_trigger}</dd></div>
@@ -121,7 +121,7 @@ function Entry({ pid, e, owner }: { pid: string; e: JournalEntry; owner: boolean
         <ol style={{ listStyle: "none", margin: "12px 0 0", padding: "0 0 0 14px", borderLeft: "2px solid var(--line)" }}>
           {e.notes.map((n) => (
             <li key={n.id} style={{ margin: "0 0 8px" }}>
-              <div className="small muted">{dateTime(n.created_at)}{n.outcome ? ` · ${OUTCOME[n.outcome] ?? n.outcome}` : ""}</div>
+              <div className="small muted">{dateTime(n.created_at)}{n.outcome ? `, ${OUTCOME[n.outcome] ?? n.outcome}` : ""}</div>
               <div style={{ marginTop: 2 }}>{n.text}</div>
             </li>
           ))}

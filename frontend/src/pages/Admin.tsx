@@ -4,7 +4,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { del, patch, post } from "../api/client";
 import { useAdminCohort, useAdminCohorts, useAdminUsers, useMe, useSchemes } from "../api/hooks";
 import type { AdminCohort, AdminUser, Role } from "../api/types";
-import { ErrorBox, Loading, Panel, Seg, Meta } from "../components/ui";
+import { ErrorBox, Loading, Panel, Seg } from "../components/ui";
 import { date, dateTime } from "../lib/format";
 
 const ROLES: { value: Role; label: string; hint: string }[] = [
@@ -187,7 +187,7 @@ function ProgrammeDetail({ id }: { id: string }) {
   const final = c.status === "closed";
   return (
     <div className="grid">
-      <Panel className="s5" title="Settings" sub={`${date(c.start_date)} to ${date(c.end_date)} · starts as ${c.start_mode === "copy" ? "fund copy" : "cash"}`}
+      <Panel className="s5" title="Settings" sub={`${date(c.start_date)} to ${date(c.end_date)}, starts as ${c.start_mode === "copy" ? "fund copy" : "cash"}`}
         right={<span className={`tag ${c.status === "active" ? "tag-good" : c.status === "draft" ? "tag-warn" : "tag-neutral"}`}>{c.status === "draft" ? "Draft" : c.status === "active" ? "Running" : "Closed"}</span>}>
         <div style={{ display: "grid", gap: 12, marginTop: 12 }}>
           <Field label="Fund managers see the real fund's" hint="Changes apply from the next page load and are recorded in the audit trail">
@@ -300,7 +300,7 @@ export function AdminPage() {
           <div className="head-row">
             <div>
               <h1>Administration</h1>
-              <Meta items={["People", "Roles", "Programmes", "No access to results"]} />
+              <p className="meta">Add people, give them roles and set up programmes. The programme office does not see results.</p>
             </div>
             <Seg<string> label="Section" value={section === "programmes" ? "programmes" : "people"} onChange={(v) => nav(`/admin/${v}`)}
               options={[{ value: "people", label: "People and roles" }, { value: "programmes", label: "Programmes" }]} />

@@ -3,7 +3,7 @@ import { useEffect, useId, useMemo, useState } from "react";
 import { ApiError, api, post } from "../../api/client";
 import { useHoldings, useOrders } from "../../api/hooks";
 import type { CheckLine, Instrument, OrderCheck, OrderRow, Overview } from "../../api/types";
-import { ErrorBox, Panel, Seg, StatusDot } from "../../components/ui";
+import { ErrorBox, Panel, Seg, StatusDot, MinLength } from "../../components/ui";
 import { CLASS_LABEL, HORIZON_LABEL, date, num, pct, plain, rupees } from "../../lib/format";
 
 const DERIVATIVES = new Set(["index_future", "stock_future", "index_option", "stock_option"]);
@@ -69,7 +69,7 @@ function InstrumentPicker({ value, onChange }: { value: Instrument | null; onCha
       <div className="field" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
         <span style={{ minWidth: 0 }}>
           <b>{value.name}</b>
-          <span className="small muted"> · {value.symbol} · {CLASS_LABEL[value.asset_class] ?? value.asset_class}{value.last_price != null ? ` · last ₹${plain(value.last_price, 2)}` : ""}</span>
+          <span className="small muted">, {value.symbol}, {CLASS_LABEL[value.asset_class] ?? value.asset_class}{value.last_price != null ? `, last ₹${plain(value.last_price, 2)}` : ""}</span>
         </span>
         <button type="button" className="linkbtn" onClick={() => onChange(null)}>Change</button>
       </div>
@@ -118,14 +118,14 @@ function InstrumentPicker({ value, onChange }: { value: Instrument | null; onCha
             >
               <span style={{ minWidth: 0 }}>
                 <span style={{ fontWeight: 500 }}>{i.name}</span>
-                <span className="small muted"> · {i.symbol}</span>
+                <span className="small muted">, {i.symbol}</span>
                 <div className="small muted">
                   {CLASS_LABEL[i.asset_class] ?? i.asset_class}
-                  {i.sector ? ` · ${i.sector}` : ""}
-                  {i.market_cap ? ` · ${i.market_cap} cap` : ""}
-                  {i.rating ? ` · ${i.rating}` : ""}
-                  {i.maturity ? ` · matures ${date(i.maturity)}` : ""}
-                  {i.expiry ? ` · expires ${date(i.expiry)}` : ""}
+                  {i.sector ? `, ${i.sector}` : ""}
+                  {i.market_cap ? `, ${i.market_cap} cap` : ""}
+                  {i.rating ? `, ${i.rating}` : ""}
+                  {i.maturity ? `, matures ${date(i.maturity)}` : ""}
+                  {i.expiry ? `, expires ${date(i.expiry)}` : ""}
                 </div>
               </span>
               <span className="n small" style={{ whiteSpace: "nowrap" }}>{i.last_price != null ? `₹${plain(i.last_price, 2)}` : ""}</span>
@@ -146,8 +146,8 @@ function CheckRow({ c }: { c: CheckLine }) {
       <div style={{ minWidth: 0 }}>
         <div style={{ fontWeight: 500 }}>{c.name} {tag}</div>
         <div className="small muted">
-          {c.source.toLowerCase() === "house" ? "House" : "SEBI"} · {c.direction === "max" ? "max" : "min"} {fmt(c.limit)}{c.severity === "soft" ? " · soft" : ""}
-          {c.after.subject ? ` · ${c.after.subject}` : ""}
+          {c.source.toLowerCase() === "house" ? "House" : "SEBI"}, {c.direction === "max" ? "max" : "min"} {fmt(c.limit)}{c.severity === "soft" ? ", soft" : ""}
+          {c.after.subject ? `, ${c.after.subject}` : ""}
         </div>
       </div>
       <div className="n" style={{ textAlign: "right", whiteSpace: "nowrap" }}>
@@ -206,7 +206,7 @@ function PreviewPanel({ p, loading, error, hasInput }: { p: PreviewOut | null; l
             </div>
           ))}
           <h3 style={{ margin: "18px 0 4px", display: "flex", justifyContent: "space-between" }}>
-            <span>Limits{flagged.length ? ` · ${flagged.length} flagged` : " · all clear"}</span>
+            <span>Limits{flagged.length ? `, ${flagged.length} flagged` : ", all clear"}</span>
             {shown.length > flagged.length && <button type="button" className="linkbtn" onClick={() => setAll((a) => !a)}>{all ? "Fewer" : `All ${shown.length}`}</button>}
           </h3>
           {(all ? shown : flagged).map((c) => <CheckRow key={`${c.id}-${c.after.subject}`} c={c} />)}
@@ -331,7 +331,7 @@ export function OrderTab({ pid, o }: { pid: string; o: Overview }) {
     <div className="grid">
       {done && (
         <div className="s12 note note-good" role="status" style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "center" }}>
-          <span>Order placed for close {date(done.trade_date)} · journal sealed <span className="mono">{done.journal_hash.slice(0, 12)}…</span></span>
+          <span>Order placed for close {date(done.trade_date)}, journal sealed <span className="mono">{done.journal_hash.slice(0, 12)}…</span></span>
           <button type="button" className="linkbtn" onClick={() => setDone(null)}>Dismiss</button>
         </div>
       )}
@@ -343,12 +343,12 @@ export function OrderTab({ pid, o }: { pid: string; o: Overview }) {
           if (canPlace) place.mutate();
         }}
       >
-        <Panel title="New order" sub={`${o.portfolio.scheme.name} rules · AUM ${rupees(o.net_assets)}`}>
+        <Panel title="New order" sub={`${o.portfolio.scheme.name} rules, AUM ${rupees(o.net_assets)}`}>
           <div style={{ display: "grid", gap: 14, marginTop: 14 }}>
             <div>
               <div className="label">Instrument</div>
               <InstrumentPicker value={inst} onChange={(i) => { setInst(i); setPurpose(""); setDone(null); }} />
-              {held && <div className="hint n">Held {plain(held.quantity, 0)} · {pct(held.weight, 2)} NAV{held.fund_weight != null ? ` · fund ${pct(held.fund_weight, 2)}` : ""}</div>}
+              {held && <div className="hint n">Held {plain(held.quantity, 0)}, {pct(held.weight, 2)} NAV{held.fund_weight != null ? `, fund ${pct(held.fund_weight, 2)}` : ""}</div>}
               {inst && !held && <div className="hint">Not held</div>}
             </div>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 16, alignItems: "flex-end" }}>
@@ -366,7 +366,7 @@ export function OrderTab({ pid, o }: { pid: string; o: Overview }) {
               </label>
             </div>
             <div id="size-hint" className="hint n">
-              {mode === "amount" && sizeOk ? `${rupees(amountRupees)} · ${pct(amountRupees / num(o.net_assets), 2)} of NAV` : "Unfilled size carries over until the order expires."}
+              {mode === "amount" && sizeOk ? `${rupees(amountRupees)}, ${pct(amountRupees / num(o.net_assets), 2)} of NAV` : "Unfilled size carries over until the order expires."}
             </div>
             {isDeriv && (
               <fieldset style={{ border: 0, padding: 0, margin: 0 }}>
@@ -387,7 +387,7 @@ export function OrderTab({ pid, o }: { pid: string; o: Overview }) {
         <Panel title="Decision journal" info="Required for every order and sealed when you place it. Leadership reads it alongside the outcome.">
           <div style={{ display: "grid", gap: 14, marginTop: 14 }}>
             <label className="label">
-              Thesis: why this, why now?<span className="count n">{thesis.trim().length}/{MIN_THESIS}</span>
+              Thesis: why this, why now?<MinLength text={thesis} min={MIN_THESIS} />
               <textarea className="field" rows={4} maxLength={4000} value={thesis} onChange={(e) => setThesis(e.target.value)} placeholder="What the market is missing, and why now." />
             </label>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 16 }}>
@@ -403,12 +403,12 @@ export function OrderTab({ pid, o }: { pid: string; o: Overview }) {
               </label>
             </div>
             <label className="label">
-              Exit trigger: what proves you wrong?<span className="count n">{exit.trim().length}/{MIN_EXIT}</span>
+              Exit trigger: what proves you wrong?<MinLength text={exit} min={MIN_EXIT} />
               <input className="field" maxLength={2000} value={exit} onChange={(e) => setExit(e.target.value)} placeholder="The signal that makes you exit." />
             </label>
             {needsOverride && (
               <label className="label">
-                <span className="tag tag-warn" style={{ marginRight: 6 }}>Override</span>Why breach the house limit?<span className="count n">{override.trim().length}/{MIN_THESIS}</span>
+                <span className="tag tag-warn" style={{ marginRight: 6 }}>Override</span>Why breach the house limit?<MinLength text={override} min={MIN_THESIS} />
                 <textarea className="field" rows={3} maxLength={2000} value={override} onChange={(e) => setOverride(e.target.value)} placeholder="Why it is justified, and for how long." />
                 <div className="hint">Compliance reviews every override.</div>
               </label>

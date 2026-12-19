@@ -122,3 +122,13 @@ export function DivergingBar({ value, max, color }: { value: number; max: number
     </span>
   );
 }
+
+/** Beside a required text box: how many more characters it needs, or that it is long enough. */
+export function MinLength({ text, min }: { text: string; min: number }) {
+  const left = min - text.trim().length;
+  return left > 0 ? (
+    <span className="count n">{left} more character{left === 1 ? "" : "s"}</span>
+  ) : (
+    <span className="count ok">Long enough</span>
+  );
+}

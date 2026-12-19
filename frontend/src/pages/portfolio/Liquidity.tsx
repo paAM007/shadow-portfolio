@@ -65,7 +65,7 @@ export function LiquidityTab({ pid, o }: { pid: string; o: Overview }) {
   const d25 = num(d.stress.days_25), d50 = num(d.stress.days_50);
   return (
     <div className="grid">
-      <Panel className="s7" title="Liquidity ladder, T to T+3" sub={`₹ Cr · dashed line = 3% floor (₹${plain(num(d.net_assets) * floorPct / 1e7, 0)} Cr)`} info="Cash and money market (TREPS, T-bills, CP, CD) after known settlements of trades, unit flows, coupons and maturities.">
+      <Panel className="s7" title="Liquidity ladder, T to T+3" sub={`₹ Cr, dashed line = 3% floor (₹${plain(num(d.net_assets) * floorPct / 1e7, 0)} Cr)`} info="Cash and money market (TREPS, T-bills, CP, CD) after known settlements of trades, unit flows, coupons and maturities.">
         <EChart option={ladderOpt} height={250} label={`Liquid assets over the next four sessions, against a floor of ${crore(na * floorPct, 0)}`} />
         <div style={{ margin: "12px -18px -18px" }}>
           <table className="t">
@@ -97,9 +97,9 @@ export function LiquidityTab({ pid, o }: { pid: string; o: Overview }) {
             ? `Half sells in ${plain(Math.ceil(d50), 0)} sessions or less.`
             : `Half takes ${plain(d50, 1)} sessions to sell. Watch the small-cap tail.`}
         </div>
-        <div className="small muted" style={{ marginTop: 10 }}>Margin blocked {crore(d.margin_required, 1)} · excluded tail {pct(num(d.stress.excluded_weight), 1)}</div>
+        <div className="small muted" style={{ marginTop: 10 }}>Margin blocked {crore(d.margin_required, 1)}, excluded tail {pct(num(d.stress.excluded_weight), 1)}</div>
       </Panel>
-      <Panel className="s7" title="Unit flows, 30 sessions" sub={`In ${crore(inflow, 0)} · out ${crore(outflow, 0)}`} info="Mirrored from the real fund as a share of its AUM, applied at the cut-off.">
+      <Panel className="s7" title="Unit flows, 30 sessions" sub={`In ${crore(inflow, 0)}, out ${crore(outflow, 0)}`} info="Mirrored from the real fund as a share of its AUM, applied at the cut-off.">
         <EChart option={flowOpt} height={240} label={`Subscriptions of ${crore(inflow, 0)} and redemptions of ${crore(outflow, 0)} over the last 30 sessions`} />
       </Panel>
       <Panel className="s5" flush title="Corporate actions" sub="−30 to +60 days">

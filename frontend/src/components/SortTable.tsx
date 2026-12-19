@@ -10,7 +10,7 @@ export interface Col<T> {
   className?: (r: T) => string;
 }
 
-export function SortTable<T>({ rows, cols, rowKey, initial, foot, onRowClick, selected, minWidth = 720, caption }: {
+export function SortTable<T>({ rows, cols, rowKey, initial, foot, onRowClick, selected, minWidth = 720, caption, rowClass }: {
   rows: T[];
   cols: Col<T>[];
   rowKey: (r: T) => string;
@@ -20,6 +20,7 @@ export function SortTable<T>({ rows, cols, rowKey, initial, foot, onRowClick, se
   selected?: string | null;
   minWidth?: number;
   caption?: string;
+  rowClass?: (r: T) => string | undefined;
 }) {
   const [sort, setSort] = useState(initial ?? null);
   const sorted = useMemo(() => {
@@ -63,7 +64,7 @@ export function SortTable<T>({ rows, cols, rowKey, initial, foot, onRowClick, se
           {sorted.map((r) => {
             const k = rowKey(r);
             return (
-              <tr key={k} className={selected === k ? "sel" : undefined} onClick={onRowClick ? () => onRowClick(r) : undefined} style={onRowClick ? { cursor: "pointer" } : undefined}>
+              <tr key={k} className={selected === k ? "sel" : rowClass?.(r)} onClick={onRowClick ? () => onRowClick(r) : undefined} style={onRowClick ? { cursor: "pointer" } : undefined}>
                 {cols.map((c, i) => {
                   const align = c.align ?? (i === 0 ? "left" : "right");
                   const cls = `${align === "left" ? "l" : "n"} ${c.className?.(r) ?? ""}`;

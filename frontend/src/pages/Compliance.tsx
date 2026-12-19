@@ -4,7 +4,7 @@ import { Link, useParams } from "react-router-dom";
 import { post } from "../api/client";
 import { useCompliance, useMe } from "../api/hooks";
 import type { ComplianceItem, Decision, ReviewBrief } from "../api/types";
-import { ErrorBox, Kpi, Loading, Meta, Panel, Seg } from "../components/ui";
+import { ErrorBox, Kpi, Loading, Meta, Panel, Seg, MinLength } from "../components/ui";
 import { date, dateTime, pct } from "../lib/format";
 
 export const DECISION_LABEL: Record<Decision | "pending", string> = {
@@ -60,7 +60,7 @@ function Decide({ item, onDone }: { item: ComplianceItem; onDone: () => void }) 
         ))}
       </div>
       <label className="label" style={{ display: "block", marginTop: 10 }} htmlFor={`${id}-c`}>
-        Reason<span className="count n">{comment.trim().length}/{MIN_COMMENT}</span>
+        Reason<MinLength text={comment} min={MIN_COMMENT} />
       </label>
       <textarea id={`${id}-c`} className="field" rows={2} maxLength={2000} value={comment} onChange={(e) => setComment(e.target.value)}
         placeholder={decision === "accepted" ? "Why the rationale holds, and anything to watch" : decision === "action_required" ? "What the fund manager must do, and by when" : decision === "escalated" ? "Who it goes to, and why" : "Choose a decision, then give the reason"} />
@@ -88,14 +88,14 @@ function Item({ item, canDecide }: { item: ComplianceItem; canDecide: boolean })
             <ReviewTag brief={brief} />
             {item.overdue && <span className="tag tag-bad">Past cure date</span>}
             {item.waiting_days != null && item.waiting_days > 0 && (
-              <span className={`tag ${item.late ? "tag-bad" : "tag-neutral"}`}>{item.waiting_days}d waiting{item.late ? " · late" : ""}</span>
+              <span className={`tag ${item.late ? "tag-bad" : "tag-neutral"}`}>{item.waiting_days}d waiting{item.late ? ", late" : ""}</span>
             )}
             {item.kind === "breach" && !item.open && <span className="tag tag-neutral">Cured {date(item.closed_on)}</span>}
           </div>
           <div style={{ fontWeight: 600, marginTop: 6 }}>{item.title}</div>
           <div className="small muted" style={{ marginTop: 2 }}>
-            <Link to={`/p/${item.portfolio_id}/overview`}>{item.code}</Link>{item.participant ? `, ${item.participant}` : ""} · {item.kind === "override" ? "placed" : "opened"} {date(item.on)}
-            {item.kind === "breach" ? ` · cure by ${date(item.cure_by)}` : item.order_status ? ` · order ${item.order_status.replace(/_/g, " ")}` : ""}
+            <Link to={`/p/${item.portfolio_id}/overview`}>{item.code}</Link>{item.participant ? `, ${item.participant}` : ""}, {item.kind === "override" ? "placed" : "opened"} {date(item.on)}
+            {item.kind === "breach" ? `, cure by ${date(item.cure_by)}` : item.order_status ? `, order ${item.order_status.replace(/_/g, " ")}` : ""}
           </div>
         </div>
         <button type="button" className="btn" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Close" : canDecide ? (r ? "Review again" : "Review") : "Details"}</button>
@@ -112,7 +112,7 @@ function Item({ item, canDecide }: { item: ComplianceItem; canDecide: boolean })
                   <thead><tr><th scope="col">Limit</th><th scope="col">Cap</th><th scope="col">Before</th><th scope="col">After</th></tr></thead>
                   <tbody>
                     {item.rules.map((x, i) => (
-                      <tr key={i}><th scope="row">{x.name}{x.subject ? <span className="muted"> · {x.subject}</span> : null}</th><td className="n">{x.direction === "min" ? "at least " : "at most "}{pct(x.limit, 2)}</td><td className="n">{pct(x.before, 2)}</td><td className="n">{pct(x.after, 2)}</td></tr>
+                      <tr key={i}><th scope="row">{x.name}{x.subject ? <span className="muted">, {x.subject}</span> : null}</th><td className="n">{x.direction === "min" ? "at least " : "at most "}{pct(x.limit, 2)}</td><td className="n">{pct(x.before, 2)}</td><td className="n">{pct(x.after, 2)}</td></tr>
                     ))}
                   </tbody>
                 </table>
@@ -164,13 +164,18 @@ export function CompliancePage() {
     <>
       <section className="head">
         <div className="head-in">
-          <h1>Compliance</h1>
-          <Meta items={[cohort?.name, `As of ${date(q.data.as_of)}`, `Review deadline ${q.data.sla_days} days`]} />
+          <p className="context">Compliance{cohort ? `, ${cohort.name}` : ""}</p>
+          <h1 className="verdict">
+            {c.pending === 0
+              ? "Nothing is waiting for a decision."
+              : `${c.pending} ${c.pending === 1 ? "decision is" : "decisions are"} waiting${c.late ? `, ${c.late} past the ${q.data.sla_days}-day deadline` : ""}.`}
+          </h1>
+          <Meta items={[`results to ${date(q.data.as_of)}`, `decisions are due within ${q.data.sla_days} days`]} />
           <div className="kpis" style={{ paddingBottom: 18 }}>
-            <Kpi accent="brand" label="Pending" value={c.pending} sub={`${c.pending_overrides} override${c.pending_overrides === 1 ? "" : "s"} · ${c.pending_breaches} breach${c.pending_breaches === 1 ? "" : "es"}`} info="Every house-limit override and every limit breach needs a recorded decision." />
+            <Kpi label="Waiting" value={c.pending} sub={`${c.pending_overrides} override${c.pending_overrides === 1 ? "" : "s"}, ${c.pending_breaches} breach${c.pending_breaches === 1 ? "" : "es"}`} info="Every house-limit override and every limit breach needs a recorded decision." />
             <Kpi accent={c.late ? "bad" : "good"} label="Late" value={c.late} subClass={c.late ? "neg" : "pos"} sub={`over ${q.data.sla_days} days`} />
             <Kpi accent={c.action_required ? "warn" : undefined} label="Action required" value={c.action_required} sub="with the manager" />
-            <Kpi accent={c.escalated ? "bad" : undefined} label="Escalated" value={c.escalated} sub="to CIO / risk" />
+            <Kpi accent={c.escalated ? "bad" : undefined} label="Escalated" value={c.escalated} sub="to the CIO or risk" />
             <Kpi accent={c.overdue_breaches ? "bad" : "good"} label="Overdue breaches" value={c.overdue_breaches} subClass={c.overdue_breaches ? "neg" : "pos"} sub="past cure date" />
             <Kpi label="Total items" value={c.total} />
           </div>

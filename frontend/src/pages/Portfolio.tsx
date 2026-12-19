@@ -24,38 +24,44 @@ function Header({ o, pid, tab }: { o: Overview; pid: string; tab: string }) {
   const you = o.returns.you, fund = o.returns.fund;
   const gap = you.Start != null && fund.Start != null ? you.Start - fund.Start : null;
   const owner = o.viewer.owner;
-  const name = o.portfolio.kind === "real_fund" ? o.portfolio.scheme.name : owner ? "Your shadow portfolio" : `${o.portfolio.code}, ${o.portfolio.display_name}`;
+  const isFund = o.portfolio.kind === "real_fund";
+  const subject = isFund ? o.portfolio.scheme.name : owner ? "You are" : `${o.portfolio.code} is`;
+  const verdict = isFund
+    ? `${o.portfolio.scheme.name} is ${pct(fund.Start, 2, true).replace("+", "up ").replace("−", "down ")} since the programme began.`
+    : gap == null
+      ? `${subject} level with the fund.`
+      : `${subject} ${pp(Math.abs(gap), 2).replace("+", "").replace(" ", "\u00a0")} ${gap >= 0 ? "ahead of" : "behind"} the fund since the start.`;
   return (
     <section className="head">
       <div className="head-in">
-        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-start", justifyContent: "space-between", gap: 16 }}>
+        <div className="head-row">
           <div>
-            <h1>{name}</h1>
-            <Meta items={[o.portfolio.code, o.portfolio.display_name, `Shadowing ${o.portfolio.scheme.name}`, `NAV ${date(o.as_of)}`]} />
+            <p className="context">
+              {isFund ? "The real fund" : owner ? `Your shadow of ${o.portfolio.scheme.name}` : `${o.portfolio.display_name} shadow of ${o.portfolio.scheme.name}`}
+            </p>
+            <h1 className="verdict">{verdict}</h1>
+            <Meta items={[!isFund && `${o.portfolio.code}, ${o.portfolio.display_name.toLowerCase()} style`, `paper portfolio, NAV struck ${date(o.as_of)}`, !owner && !isFund && "read only"]} />
           </div>
-          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-            <span className="tag tag-warn">Paper</span>
-            {!owner && <span className="tag tag-neutral">Read only</span>}
+          <div className="actions">
             {o.viewer.can_trade && (
               <NavLink to={`/p/${pid}/order`} className="btn btn-primary">
-                <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M7 1v12M1 7h12" stroke="#fff" strokeWidth="2" strokeLinecap="round" /></svg>
+                <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M7 1v12M1 7h12" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
                 New order
               </NavLink>
             )}
           </div>
         </div>
         <div className="kpis">
-          <Kpi accent="brand" label={`NAV · ${plan}`} value={money(nav, 4)} sub={`${pct(you["1D"], 2, true)} today`} subClass={tone(you["1D"])} />
-          <Kpi label="Return" value={pct(you.Start, 2, true)} sub={`Fund ${pct(fund.Start, 2, true)}`} />
-          <Kpi accent={gap == null ? undefined : gap >= 0 ? "good" : "bad"} label="vs Real fund" value={pp(gap, 2)} subClass={tone(gap)} sub={rf ? `IR ${ratio(rf.information_ratio)}` : undefined} />
-          <Kpi label="AUM" value={crore(o.net_assets, 0)} info="Mirrors the real fund's daily subscriptions and redemptions." />
-          <Kpi label="Tracking error" value={rf ? pct(rf.tracking_error, 1) : "—"} sub="vs fund, p.a." />
+          <Kpi label={`NAV, ${plan} plan`} value={money(nav, 4)} sub={`${pct(you["1D"], 2, true)} today`} subClass={tone(you["1D"])} />
+          <Kpi label="Return since start" value={pct(you.Start, 2, true)} sub={`Fund ${pct(fund.Start, 2, true)}`} />
+          <Kpi accent={gap == null ? undefined : gap >= 0 ? "good" : "bad"} label="Against the fund" value={pp(gap, 2)} sub={rf ? `Information ratio ${ratio(rf.information_ratio)}` : undefined} />
+          <Kpi label="Net assets" value={crore(o.net_assets, 0)} info="Mirrors the real fund's daily subscriptions and redemptions." />
+          <Kpi label="Tracking error" value={rf ? pct(rf.tracking_error, 1) : "—"} sub="against the fund, a year" />
           <Kpi
             accent={o.limits.breach ? "bad" : o.limits.warn ? "warn" : "good"}
-            label="Limits"
-            value={o.limits.breach ? `${o.limits.breach} breached` : `${o.limits.total - o.limits.warn}/${o.limits.total} clear`}
-            sub={o.limits.warn ? `${o.limits.warn} near limit` : "none near limit"}
-            subClass={o.limits.breach ? "neg" : o.limits.warn ? "" : "pos"}
+            label="Investment limits"
+            value={o.limits.breach ? `${o.limits.breach} breached` : `${o.limits.total - o.limits.warn} of ${o.limits.total} clear`}
+            sub={o.limits.warn ? `${o.limits.warn} close to the limit` : "none close to the limit"}
           />
         </div>
         <nav className="tabs" aria-label="Sections">
@@ -82,14 +88,12 @@ export function PortfolioPage() {
       <Header o={o.data} pid={pid} tab={tab} />
       <main className="page">
         {asks.length > 0 && (
-          <div className="note note-warn" role="status" style={{ marginTop: 0, marginBottom: 16 }}>
-            <b>Compliance: {asks.length} action{asks.length === 1 ? "" : "s"} for you</b>
-            <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>
+          <div className="asks" role="status">
+            <b>Compliance has {asks.length === 1 ? "a request" : `${asks.length} requests`} for you.</b>
+            {tab !== "journal" && <NavLink to={`/p/${pid}/journal`}>Answer in the journal</NavLink>}
+            <ul>
               {asks.slice(0, 3).map((a) => (
-                <li key={`${a.kind}-${a.id}`}>
-                  <b>{a.title}</b>: {a.comment} <span className="small">({dateTime(a.at)})</span>
-                  {a.kind === "override" && <> <NavLink to={`/p/${pid}/journal`}>Reply in journal</NavLink></>}
-                </li>
+                <li key={`${a.kind}-${a.id}`}><b>{a.title}.</b> {a.comment} <span className="small">{dateTime(a.at)}</span></li>
               ))}
             </ul>
           </div>

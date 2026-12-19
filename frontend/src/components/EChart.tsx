@@ -14,13 +14,13 @@ import { C } from "../lib/theme";
 
 echarts.use([LineChart, ScatterChart, BarChart, GridComponent, TooltipComponent, MarkLineComponent, DataZoomComponent, SVGRenderer]);
 
-export const FONT = '"Geist Variable", Geist, system-ui, sans-serif';
-export const MONO = '"Geist Mono Variable", "Geist Mono", ui-monospace, monospace';
+export const FONT = '"Instrument Sans Variable", "Instrument Sans", system-ui, sans-serif';
+export const MONO = FONT;
 // Getters, so a spread (...AXIS) or a read (AXIS.axisLabel) picks up the current theme's colours.
 export const AXIS = {
   get axisLine() { return { lineStyle: { color: C.line } }; },
   get axisTick() { return { show: false }; },
-  get axisLabel() { return { color: C.muted, fontSize: 11, fontFamily: MONO }; },
+  get axisLabel() { return { color: C.muted, fontSize: 12, fontFamily: MONO }; },
   get splitLine() { return { lineStyle: { color: C.grid } }; },
 };
 export const TOOLTIP = {
@@ -28,7 +28,7 @@ export const TOOLTIP = {
   get backgroundColor() { return C.panel; },
   get borderColor() { return C.line; },
   get textStyle() { return { color: C.ink, fontFamily: FONT, fontSize: 12 }; },
-  extraCssText: "box-shadow:0 12px 32px rgba(0,0,0,.35);border-radius:10px;padding:10px 12px;",
+  extraCssText: "box-shadow:0 10px 30px rgba(20,33,61,.18);border-radius:6px;padding:10px 12px;font-variant-numeric:tabular-nums;",
 };
 
 interface Props {

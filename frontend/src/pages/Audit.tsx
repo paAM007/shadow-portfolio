@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Fragment, useState, type FormEvent } from "react";
 import { api, download } from "../api/client";
 import { useAudit, useAuditActions, type AuditFilter } from "../api/hooks";
-import { ErrorBox, Loading, Panel, Meta, Info } from "../components/ui";
+import { ErrorBox, Loading, Panel, Info } from "../components/ui";
 import { dateTime, plain } from "../lib/format";
 
 interface VerifyOut { ok: boolean; checked: number; first_bad_seq: number | null; reason: string | null }
@@ -62,7 +62,7 @@ export function AuditPage() {
           <div className="head-row">
             <div>
               <h1>Audit trail</h1>
-              <Meta items={["Hash-chained", "Append-only", "Every sign-in, order, decision, run, export and admin change"]} />
+              <p className="meta">Every sign-in, order, decision, daily run, export and administrative change, append-only and hash-chained so any edit shows.</p>
             </div>
             <div className="no-print" style={{ display: "flex", gap: 8 }}>
               <button type="button" className="btn" onClick={() => void v.refetch()} disabled={v.isFetching}>{v.isFetching ? "Verifying" : "Verify"}</button>
@@ -77,7 +77,7 @@ export function AuditPage() {
             {v.error ? <ErrorBox error={v.error} /> : v.data ? (
               v.data.ok ? (
                 <div className="note note-good" role="status" style={{ marginTop: 0 }}>
-                  <b>Chain intact</b> · {plain(v.data.checked, 0)} events verified <Info text="Each record matches its hash, links to the one before, and still says the same who, what and when it was sealed with." />
+                  <b>Chain intact</b>, {plain(v.data.checked, 0)} events verified <Info text="Each record matches its hash, links to the one before, and still says the same who, what and when it was sealed with." />
                 </div>
               ) : (
                 <div className="note note-bad" role="alert" style={{ marginTop: 0 }}>
@@ -150,7 +150,7 @@ export function AuditPage() {
                           <tr>
                             <td colSpan={8} style={{ background: "var(--panel-2)", textAlign: "left", whiteSpace: "normal" }}>
                               <div className="small muted mono" style={{ wordBreak: "break-all" }}>
-                                action {e.action} · actor {e.actor}<br />hash {e.hash}<br />prev {e.prev_hash}
+                                action {e.action}, actor {e.actor}<br />hash {e.hash}<br />prev {e.prev_hash}
                               </div>
                               <pre style={{ margin: "8px 0 0", fontSize: 12, whiteSpace: "pre-wrap", wordBreak: "break-word" }}>{JSON.stringify(e.payload, null, 2)}</pre>
                             </td>

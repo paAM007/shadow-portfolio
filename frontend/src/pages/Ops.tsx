@@ -22,7 +22,7 @@ function describe(detail: Record<string, unknown>): string {
     if (Array.isArray(v)) parts.push(`${k.replace(/_/g, " ")}: ${v.length ? v.join(", ") : "none"}`);
     else if (v !== null && typeof v !== "object") parts.push(`${k.replace(/_/g, " ")}: ${String(v)}`);
   }
-  return parts.join(" · ");
+  return parts.join(", ");
 }
 
 export function OpsPage() {
@@ -34,17 +34,18 @@ export function OpsPage() {
     <>
       <section className="head">
         <div className="head-in" style={{ paddingBottom: 18 }}>
-          <h1>Operations</h1>
-          <Meta items={[`Daily batch ${o.daily_at} IST`, `Expected through ${date(o.expected_through)}`, `Checked ${dateTime(o.checked_at)}`]} />
+          <p className="context">Operations</p>
+          <h1 className="verdict">{o.level === "ok" ? "Everything is up to date." : o.level === "warning" ? "Something needs a look." : "The daily run needs attention."}</h1>
+          <Meta items={[`daily run at ${o.daily_at} IST`, `data expected to ${date(o.expected_through)}`, `checked ${dateTime(o.checked_at)}`]} />
         </div>
       </section>
       <main className="page">
         <div className="grid">
           <div className="s12">
-            <div className={`note ${LEVEL[o.level].cls}`} role="status" style={{ marginTop: 0 }}>
+            {o.level !== "ok" && <div className={`note ${LEVEL[o.level].cls}`} role="status" style={{ marginTop: 0 }}>
               <b>{LEVEL[o.level].text}</b>
               {o.problems.length > 0 && <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>{o.problems.map((p, i) => <li key={i}>{p.text}</li>)}</ul>}
-            </div>
+            </div>}
           </div>
           <Panel flush className="s6" title="Programmes">
             <table className="t">

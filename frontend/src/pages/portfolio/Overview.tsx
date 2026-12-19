@@ -108,7 +108,7 @@ function AssetMix({ o }: { o: Overview }) {
 
 function ruleText(r: RuleRow) {
   const lim = pct(r.limit, 1);
-  return `${r.direction === "max" ? "At most" : "At least"} ${lim}${r.subject ? ` · ${r.subject}` : ""} · ${r.source.toLowerCase() === "house" ? "House limit" : "SEBI"}`;
+  return `${r.direction === "max" ? "At most" : "At least"} ${lim}${r.subject ? `, ${r.subject}` : ""}, ${r.source.toLowerCase() === "house" ? "House limit" : "SEBI"}`;
 }
 
 export function LimitRows({ rules, all }: { rules: RuleRow[]; all: boolean }) {
@@ -126,7 +126,7 @@ export function LimitRows({ rules, all }: { rules: RuleRow[]; all: boolean }) {
         const scale = Math.max(l * 1.3, v * 1.05, 1e-9);
         const color = r.status === "breach" ? "var(--bad)" : r.status === "warn" ? "var(--warn)" : "var(--you)";
         return (
-          <div key={r.id} className="row" style={{ gridTemplateColumns: "22px minmax(0,1fr) 150px 64px", padding: "8px 16px" }}>
+          <div key={r.id} className="row" style={{ gridTemplateColumns: "22px minmax(0,1fr) minmax(56px,150px) 56px", padding: "8px 16px" }}>
             <StatusDot status={r.status} />
             <div style={{ minWidth: 0 }}>
               <div style={{ fontSize: 13, fontWeight: 500 }}>{r.name}</div>
@@ -153,9 +153,9 @@ function BreachList({ breaches }: { breaches: Breach[] }) {
       {recent.map((b) => (
         <div key={b.id} className="row" style={{ gridTemplateColumns: "minmax(0,1fr) auto", padding: "8px 0" }}>
           <div style={{ minWidth: 0 }}>
-            <div style={{ fontSize: 13, fontWeight: 500 }}>{b.rule_name}{b.subject ? <span className="muted"> · {b.subject}</span> : null}</div>
+            <div style={{ fontSize: 13, fontWeight: 500 }}>{b.rule_name}{b.subject ? <span className="muted">, {b.subject}</span> : null}</div>
             <div className="small muted">
-              Worst {pct(b.worst_value, 2)} against {pct(b.limit, 2)} · opened {date(b.opened_on)} · {b.closed_on ? `cured ${date(b.closed_on)}` : `cure by ${date(b.cure_by)}`}
+              Worst {pct(b.worst_value, 2)} against {pct(b.limit, 2)}, opened {date(b.opened_on)}, {b.closed_on ? `cured ${date(b.closed_on)}` : `cure by ${date(b.cure_by)}`}
             </div>
           </div>
           <span style={{ display: "flex", gap: 6, flexWrap: "wrap", justifyContent: "flex-end" }}>
@@ -195,7 +195,7 @@ function NavBuildUp({ o }: { o: Overview }) {
   const plan = o.plans[o.primary_plan];
   const others = Object.entries(o.plans).filter(([k]) => k !== o.primary_plan);
   return (
-    <Panel className="s5" title="NAV build-up" sub={`₹ Cr · ${date(o.as_of)}`} info="Plans share one pool of assets; each NAV differs only by its expense ratio. Equities at exchange close, debt and money market at valuation prices, futures at settlement price.">
+    <Panel className="s5" title="NAV build-up" sub={`₹ Cr, ${date(o.as_of)}`} info="Plans share one pool of assets; each NAV differs only by its expense ratio. Equities at exchange close, debt and money market at valuation prices, futures at settlement price.">
       <table className="t" style={{ marginTop: 10 }}>
         <thead><tr><th scope="col" style={{ width: "70%" }}>Item</th><th scope="col">₹ Cr</th></tr></thead>
         <tbody>
@@ -219,7 +219,7 @@ function NavBuildUp({ o }: { o: Overview }) {
         </div>
       )}
       <div className="small muted" style={{ marginTop: 10, lineHeight: 1.5 }}>
-        {others.map(([k, p]) => `${k[0]!.toUpperCase() + k.slice(1)} ${money(p.nav, 4)} · TER ${pct(p.ter, 2)}`).join("  ·  ")}
+        {others.map(([k, p]) => `${k[0]!.toUpperCase() + k.slice(1)} ${money(p.nav, 4)}, TER ${pct(p.ter, 2)}`).join(", ")}
       </div>
     </Panel>
   );

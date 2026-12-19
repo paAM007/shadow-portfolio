@@ -1,5 +1,5 @@
-import "@fontsource-variable/geist";
-import "@fontsource-variable/geist-mono";
+import "@fontsource-variable/instrument-sans/wdth.css";
+import "@fontsource-variable/newsreader/opsz.css";
 import "./styles/app.css";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode } from "react";

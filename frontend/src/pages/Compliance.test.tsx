@@ -53,7 +53,7 @@ test("lists what awaits a decision and needs a decision plus a real reason befor
   post.mockResolvedValue({ id: 9 });
   show();
   expect(screen.getByText("Buy Betwa Bank")).toBeInTheDocument();
-  expect(screen.getByText("7d waiting · late")).toBeInTheDocument();
+  expect(screen.getByText("7d waiting, late")).toBeInTheDocument();
   expect(screen.queryByText("Sector cap (house limit)")).not.toBeInTheDocument(); // already decided
   fireEvent.click(screen.getByRole("button", { name: "Review" }));
   const record = screen.getByRole("button", { name: "Record decision" });
