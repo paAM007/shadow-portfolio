@@ -9,6 +9,7 @@ import { ErrorBox, Loading } from "./components/ui";
 import { AdminPage } from "./pages/Admin";
 import { AuditPage } from "./pages/Audit";
 import { CompliancePage } from "./pages/Compliance";
+import { GuidePage } from "./pages/Guide";
 import { OpsPage } from "./pages/Ops";
 import { PortfolioPage } from "./pages/Portfolio";
 import { ReportPage } from "./pages/Report";
@@ -81,7 +82,8 @@ export function App() {
         <Route element={<Shell cfg={cfg} />}>
           <Route index element={<Home />} />
           <Route path="/p/:pid/:tab?" element={<PortfolioPage />} />
-          <Route path="/review/:cid" element={<ReviewPage />} />
+          <Route path="/review/:cid/:view?" element={<ReviewPage />} />
+          <Route path="/guide" element={<GuidePage />} />
           <Route path="/report/:cid" element={<ReportPage />} />
           <Route path="/compliance/:cid" element={<CompliancePage />} />
           <Route path="/audit" element={<AuditPage />} />

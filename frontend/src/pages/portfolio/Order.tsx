@@ -240,7 +240,7 @@ function OpenOrders({ pid }: { pid: string }) {
                 const live = o.status === "open" || o.status === "partially_filled";
                 return (
                   <tr key={o.id}>
-                    <th scope="row" style={{ maxWidth: 230, overflow: "hidden", textOverflow: "ellipsis" }} title={o.instrument}>
+                    <th scope="row" style={{ whiteSpace: "normal", minWidth: 140 }} title={o.instrument}>
                       <span className={o.side === "buy" ? "pos" : "neg"} style={{ fontWeight: 600 }}>{o.side === "buy" ? "Buy" : "Sell"}</span> {o.instrument}
                     </th>
                     <td className="n">{o.amount ? rupees(o.amount) : `${plain(o.quantity, 0)} units`}</td>
@@ -343,7 +343,7 @@ export function OrderTab({ pid, o }: { pid: string; o: Overview }) {
           if (canPlace) place.mutate();
         }}
       >
-        <Panel title="New order" sub={`${o.portfolio.scheme.name} rules, AUM ${rupees(o.net_assets)}`}>
+        <Panel title="What to trade" sub={`Fund size ${rupees(o.net_assets)}. ${o.portfolio.scheme.name} limits apply.`}>
           <div style={{ display: "grid", gap: 14, marginTop: 14 }}>
             <div>
               <div className="label">Instrument</div>

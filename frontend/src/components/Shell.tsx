@@ -18,12 +18,21 @@ export function Logo({ size = 28 }: { size?: number }) {
 }
 
 const ICON: Record<string, string> = {
+  home: "M4 11l8-7 8 7v9h-5v-6H9v6H4z",
   fm: "M3 17V7m5 10V4m5 13v-7m5 7V9",
+  holdings: "M4 6h16M4 12h16M4 18h10",
+  order: "M12 5v14M5 12h14",
+  cash: "M3 7h18v10H3zM12 9.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5zM6 10v4m12-4v4",
+  journal: "M6 3h11a1 1 0 011 1v16H7a2 2 0 01-2-2V4a1 1 0 011-1zm-1 15a2 2 0 012-2h11M9 7h6M9 11h5",
   lead: "M4 18h16M6 15l4-5 3 3 5-7",
+  board: "M5 20V10m5 10V4m5 16v-8m5 8V8",
+  breach: "M12 3l9 16H3zm0 6v4m0 3v.5",
+  report: "M7 3h7l4 4v14H7zM14 3v4h4M10 12h5M10 16h5",
   comp: "M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6l7-3zm-3 9l2 2 4-4",
   audit: "M7 4h10v16H7zM10 8h4M10 12h4M10 16h2",
   ops: "M12 8a4 4 0 100 8 4 4 0 000-8zm0-5v3m0 12v3m9-9h-3M6 12H3m15.4-6.4l-2.1 2.1M7.7 16.3l-2.1 2.1m12.8 0l-2.1-2.1M7.7 7.7L5.6 5.6",
   admin: "M9 11a3 3 0 100-6 3 3 0 000 6zm-6 9c0-3.3 2.7-6 6-6s6 2.7 6 6m1-9a3 3 0 100-6m2 15c0-2.4-1.2-4.5-3-5.6",
+  guide: "M12 21a9 9 0 100-18 9 9 0 000 18zm-2.5-11.5a2.5 2.5 0 114 2c-.9.6-1.5 1.1-1.5 2.5m0 3v.5",
 };
 
 function NavIcon({ k }: { k: string }) {
@@ -112,15 +121,40 @@ export function Shell({ cfg }: { cfg: PublicConfig }) {
   const mine = m?.portfolios[0];
   const at = (p: string) => location.pathname.startsWith(p);
 
-  const items: { key: string; label: string; to: string; on: boolean }[] = [];
-  if (mine) items.push({ key: "fm", label: "My portfolio", to: `/p/${mine.id}/overview`, on: at(`/p/${mine.id}`) });
-  if (cohort && has("reviewer", "compliance")) {
-    items.push({ key: "lead", label: "Leadership", to: `/review/${cohort.id}`, on: at("/review") || at("/report") || (at("/p/") && !at(`/p/${mine?.id ?? "-"}`)) });
-    items.push({ key: "comp", label: "Compliance", to: `/compliance/${cohort.id}`, on: at("/compliance") });
+  type Item = { key: string; label: string; to: string; on: boolean };
+  const groups: { title?: string; items: Item[] }[] = [];
+  const path = location.pathname;
+  if (mine) {
+    const base = `/p/${mine.id}`;
+    const tab = path.startsWith(base) ? path.slice(base.length + 1) || "overview" : "";
+    groups.push({ title: m && m.roles.length > 1 ? "My portfolio" : undefined, items: [
+      { key: "home", label: "Overview", to: `${base}/overview`, on: tab === "overview" },
+      { key: "holdings", label: "Holdings", to: `${base}/holdings`, on: tab === "holdings" },
+      { key: "order", label: "New order", to: `${base}/order`, on: tab === "order" },
+      { key: "cash", label: "Cash and liquidity", to: `${base}/liquidity`, on: tab === "liquidity" },
+      { key: "journal", label: "Decision journal", to: `${base}/journal`, on: tab === "journal" },
+    ] });
   }
-  if (has("compliance", "operator")) items.push({ key: "audit", label: "Audit trail", to: "/audit", on: at("/audit") });
-  if (has("operator", "admin")) items.push({ key: "ops", label: "Operations", to: "/ops", on: at("/ops") });
-  if (has("admin")) items.push({ key: "admin", label: "Administration", to: "/admin/people", on: at("/admin") });
+  if (cohort && has("reviewer", "compliance")) {
+    const r = `/review/${cohort.id}`;
+    const lead: Item[] = [];
+    if (has("reviewer")) lead.push({ key: "home", label: "Overview", to: r, on: path === r });
+    lead.push({ key: "board", label: "Leaderboard", to: `${r}/leaderboard`, on: at(`${r}/leaderboard`) || (at("/p/") && !at(`/p/${mine?.id ?? "-"}`)) });
+    lead.push({ key: "breach", label: "Limit breaches", to: `${r}/breaches`, on: at(`${r}/breaches`) });
+    const comp: Item = { key: "comp", label: has("compliance") ? "Decisions to make" : "Compliance", to: `/compliance/${cohort.id}`, on: at("/compliance") };
+    if (has("compliance")) lead.unshift(comp); else lead.push(comp);
+    if (has("reviewer")) lead.push({ key: "report", label: "Board report", to: `/report/${cohort.id}`, on: at("/report") });
+    groups.push({ title: mine ? "Programme" : undefined, items: lead });
+  }
+  const admin: Item[] = [];
+  if (has("compliance", "operator")) admin.push({ key: "audit", label: "Audit trail", to: "/audit", on: at("/audit") });
+  if (has("operator", "admin")) admin.push({ key: "ops", label: "Operations", to: "/ops", on: at("/ops") });
+  if (has("admin")) {
+    admin.push({ key: "admin", label: "People and roles", to: "/admin/people", on: at("/admin/people") });
+    admin.push({ key: "lead", label: "Programmes", to: "/admin/programmes", on: at("/admin/programmes") });
+  }
+  if (admin.length) groups.push({ title: groups.length ? "Oversight" : undefined, items: admin });
+  groups.push({ title: undefined, items: [{ key: "guide", label: "How it works", to: "/guide", on: at("/guide") }] });
   const role = m ? (mine ? `${mine.code}, fund manager` : has("reviewer") ? "Leadership" : has("compliance") ? "Compliance" : has("admin") ? "Programme office" : has("operator") ? "Operations" : "") : "";
 
   return (
@@ -131,12 +165,17 @@ export function Shell({ cfg }: { cfg: PublicConfig }) {
           <Logo />
           <span><b>Shadow Portfolio</b></span>
         </NavLink>
-        <nav aria-label="Views" className="side-nav">
-          {items.map((i) => (
-            <button key={i.key} type="button" aria-current={i.on ? "page" : undefined} onClick={() => nav(i.to)}>
-              <NavIcon k={i.key} />
-              <span>{i.label}</span>
-            </button>
+        <nav aria-label="Sections" className="side-nav">
+          {groups.map((g, gi) => (
+            <div key={gi} className={`nav-group${gi === groups.length - 1 ? " nav-help" : ""}`} role="group" aria-label={g.title}>
+              {g.title && <div className="nav-h">{g.title}</div>}
+              {g.items.map((i) => (
+                <button key={i.key + i.to} type="button" aria-current={i.on ? "page" : undefined} onClick={() => nav(i.to)}>
+                  <NavIcon k={i.key} />
+                  <span>{i.label}</span>
+                </button>
+              ))}
+            </div>
           ))}
         </nav>
         {cohort && prog && (

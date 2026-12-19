@@ -9,6 +9,7 @@ import { DivergingBar, ErrorBox, Info, Kpi, Loading, Meta, Panel, Seg, Skeleton 
 import { BUCKET_LABEL, crore, date, pct, plain, pp, ratio, tone } from "../lib/format";
 import { ReviewTag } from "./Compliance";
 import { C } from "../lib/theme";
+import { Welcome } from "../components/Welcome";
 
 const VIS: Record<string, string> = { live: "live", monthly: "to the last month end", end: "at the end of the programme" };
 
@@ -273,9 +274,37 @@ function Breaches({ cid }: { cid: string }) {
   );
 }
 
+/** The three things leadership should look at today, each a sentence and a link. */
+function Attention({ cid, shadow, pending, late, openBreaches }: { cid: string; shadow: LeaderRow[]; pending: number; late: number; openBreaches: number }) {
+  const ranked = [...shadow].sort((a, b) => (a.rank ?? 99) - (b.rank ?? 99));
+  const top = ranked.slice(0, 3);
+  const items: { tone: string; text: string; to: string; cta: string }[] = [];
+  items.push({ tone: "good", text: `Top three: ${top.map((r) => `${who(r)} ${pp(r.excess_return, 2)}`).join(", ")}.`, to: `/review/${cid}/leaderboard`, cta: "See all managers" });
+  items.push(pending
+    ? { tone: late ? "bad" : "warn", text: `${pending} compliance decision${pending === 1 ? " is" : "s are"} waiting${late ? `, ${late} late` : ""}.`, to: `/compliance/${cid}`, cta: "Open compliance" }
+    : { tone: "good", text: "Compliance has no decisions waiting.", to: `/compliance/${cid}`, cta: "Open compliance" });
+  items.push(openBreaches
+    ? { tone: "warn", text: `${openBreaches} limit breach${openBreaches === 1 ? " is" : "es are"} open, each with a date to cure it by.`, to: `/review/${cid}/breaches`, cta: "See breaches" }
+    : { tone: "good", text: "No manager is outside a limit today.", to: `/review/${cid}/breaches`, cta: "See past breaches" });
+  return (
+    <Panel className="s12" title="Today">
+      <ul className="attention">
+        {items.map((i) => (
+          <li key={i.cta}>
+            <span className={`dot dot-${i.tone === "good" ? "ok" : i.tone === "bad" ? "breach" : "warn"}`} aria-hidden="true">{i.tone === "good" ? "✓" : "!"}</span>
+            <span>{i.text}</span>
+            <Link to={i.to}>{i.cta}</Link>
+          </li>
+        ))}
+      </ul>
+    </Panel>
+  );
+}
+
 export function ReviewPage() {
-  const { cid = "" } = useParams();
+  const { cid = "", view = "overview" } = useParams();
   const me = useMe();
+  const isReviewer = !!me.data?.roles.includes("reviewer" as never);
   const [vs, setVs] = useState<"fund" | "benchmark">("fund");
   const [rankBy, setRankBy] = useState<RankBy>("return");
   const lb = useLeaderboard(cid, vs, rankBy);
@@ -291,6 +320,7 @@ export function ReviewPage() {
   const focusId = focus ?? shadow.slice().sort((a, b) => (a.rank ?? 99) - (b.rank ?? 99))[0]?.portfolio_id ?? null;
   const focusRow = shadow.find((r) => r.portfolio_id === focusId) ?? null;
   const excess = shadow.map((r) => r.excess_return).sort((a, b) => a - b);
+  const openBreaches = shadow.reduce((t, r) => t + r.open_breaches, 0);
   const median = excess.length ? (excess.length % 2 ? excess[(excess.length - 1) / 2]! : (excess[excess.length / 2 - 1]! + excess[excess.length / 2]!) / 2) : null;
 
   const cols: Col<LeaderRow>[] = useMemo(() => [
@@ -328,22 +358,28 @@ export function ReviewPage() {
         <div className="head-in">
           <div className="head-row">
             <div>
-              <p className="context">{cohort?.name ?? "Programme review"}</p>
-              <h1 className="verdict">{headline(shadow, d.clearly_ahead, d.participants, vs === "fund" ? "the fund" : "the index")}</h1>
-              <Meta items={[
+              <p className="context">{view === "overview" ? cohort?.name ?? "Programme review" : `${view === "leaderboard" ? "Leaderboard" : "Limit breaches"}, ${cohort?.name ?? "programme"}`}</p>
+              <h1 className="verdict">
+                {view === "overview" && headline(shadow, d.clearly_ahead, d.participants, vs === "fund" ? "the fund" : "the index")}
+                {view === "leaderboard" && `${d.beating_comparison} of ${d.participants} managers are ahead of ${vs === "fund" ? "the fund" : "the index"}.`}
+                {view === "breaches" && (openBreaches === 0 ? "No limit is breached today." : `${openBreaches} limit breach${openBreaches === 1 ? " is" : "es are"} open.`)}
+              </h1>
+              {view === "overview" && <Meta items={[
                 `${d.participants} managers shadowing ${fund?.name ?? "the real fund"}`,
                 cohort && `${date(cohort.start_date)} to ${date(cohort.end_date)}`,
                 `results to ${date(d.as_of)}`,
                 cohort && cohort.reviewer_visibility !== "live" && `shown ${VIS[cohort.reviewer_visibility]}`,
-              ]} />
+              ]} />}
+              {view === "leaderboard" && <p className="meta">Select a manager to see where their difference came from, or open their portfolio. Results to {date(d.as_of)}.</p>}
+              {view === "breaches" && <p className="meta">A breach usually happens when prices move. Each must be cured by its date, and compliance records a decision on every one.</p>}
             </div>
             <div className="actions no-print">
-              <Seg label="Compare with" value={vs} onChange={setVs} options={[{ value: "fund", label: "vs the fund" }, { value: "benchmark", label: "vs the index" }]} />
-              <Link className="btn" to={`/compliance/${cid}`}>Compliance{comp.data?.counts.pending ? <span className="tag tag-warn">{comp.data.counts.pending} to review</span> : null}</Link>
-              <button type="button" className="btn" onClick={() => { setDlErr(null); download(`/cohorts/${cid}/export.csv?vs=${vs}&rank_by=${rankBy}`, `leaderboard-${d.as_of ?? ""}-vs-${vs}.csv`).catch(setDlErr); }}>Download CSV</button>
-              <Link className="btn btn-primary" to={`/report/${cid}`}>Board report</Link>
+              {view !== "breaches" && <Seg label="Compare with" value={vs} onChange={setVs} options={[{ value: "fund", label: "vs the fund" }, { value: "benchmark", label: "vs the index" }]} />}
+              {view === "leaderboard" && <button type="button" className="btn" onClick={() => { setDlErr(null); download(`/cohorts/${cid}/export.csv?vs=${vs}&rank_by=${rankBy}`, `leaderboard-${d.as_of ?? ""}-vs-${vs}.csv`).catch(setDlErr); }}>Download CSV</button>}
+              {view === "overview" && isReviewer && <Link className="btn btn-primary" to={`/report/${cid}`}>Board report</Link>}
             </div>
           </div>
+          {view === "overview" && (
           <div className="kpis">
             <Kpi label={`Ahead of the ${vs === "fund" ? "fund" : "index"}`} value={`${d.beating_comparison} of ${d.participants}`} sub={`${d.clearly_ahead} clearly ahead, ${d.clearly_behind} clearly behind`} info="Clearly ahead or behind means the 90% confidence range of excess return is wholly above or below zero." />
             <Kpi accent={median != null && median < 0 ? "bad" : "good"} label="Median manager" value={pp(median, 2)} sub="a year, after costs" />
@@ -352,11 +388,16 @@ export function ReviewPage() {
             <Kpi label="Fund size" value={fund?.net_assets ? crore(fund.net_assets, 0) : "—"} info="Every shadow portfolio receives the real fund's daily subscriptions and redemptions." />
             <Kpi accent={shadow.some((r) => r.open_breaches) ? "warn" : undefined} label="Open breaches" value={shadow.reduce((t, r) => t + r.open_breaches, 0)} sub={`${shadow.reduce((t, r) => t + r.breaches, 0)} in total`} />
           </div>
+          )}
         </div>
       </section>
       <main className="page">
         {dlErr ? <ErrorBox error={dlErr} /> : null}
+        {view === "overview" && isReviewer && <Welcome kind="leadership" />}
         <div className="grid">
+          {view === "overview" && (
+            <>
+              <Attention cid={cid} shadow={shadow} pending={comp.data?.counts.pending ?? 0} late={comp.data?.counts.late ?? 0} openBreaches={openBreaches} />
           <Panel className="s8" title="Growth since the start" info="Every shadow portfolio rebased to its start. Select a dot or a table row to focus on a manager.">
             <div className="legend">
               <span><span className="sw" style={{ background: C.you }} />{focusRow ? who(focusRow) : "In focus"}</span>
@@ -369,7 +410,11 @@ export function ReviewPage() {
           <Panel className="s4" title="Risk and return" sub="Annualised. Select a dot to focus on a manager.">
             <Scatter rows={rows} focus={focusId} onFocus={setFocus} />
           </Panel>
-          <Panel flush className="s12" title="Leaderboard" sub={`Ranked by ${RANK_LABEL[d.rank_by].toLowerCase()}. Select a manager to see where the difference came from.`} info={`Excess return is annualised against ${d.comparison_label}. The 90% range comes from a block bootstrap of daily returns. Active share: how much differs from the real fund today (0% a copy). Returns are Direct plan after TER and trading costs.`}
+            </>
+          )}
+          {view === "leaderboard" && (
+            <>
+          <Panel flush className="s12" title={`Ranked by ${RANK_LABEL[d.rank_by].toLowerCase()}`} info={`Excess return is annualised against ${d.comparison_label}. The 90% range comes from a block bootstrap of daily returns. Active share: how much differs from the real fund today (0% a copy). Returns are Direct plan after TER and trading costs.`}
             right={<Seg<RankBy> label="Rank by" value={rankBy} onChange={setRankBy} options={(Object.keys(RANK_LABEL) as RankBy[]).map((k) => ({ value: k, label: RANK_SHORT[k] }))} />}>
             <SortTable key={`${rankBy}-${more}`} rows={rows} cols={more ? cols : cols.filter((c) => !EXTRA.has(c.key))} rowKey={(r) => r.portfolio_id} initial={{ key: "rank", dir: 1 }} selected={focusId} rowClass={(r) => (r.kind === "real_fund" ? "fund" : undefined)} onRowClick={(r) => r.kind === "shadow" && setFocus(r.portfolio_id)} minWidth={more ? 1320 : 960} caption="Leaderboard" />
             <div className="small muted" style={{ padding: "12px 22px", display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
@@ -378,7 +423,9 @@ export function ReviewPage() {
             </div>
           </Panel>
           {focusRow ? <Focus row={focusRow} cohortVis={cohort?.reviewer_visibility ?? "live"} /> : <Panel className="s12"><div className="empty">No shadow portfolios yet.</div></Panel>}
-          <Breaches cid={cid} />
+            </>
+          )}
+          {view === "breaches" && <Breaches cid={cid} />}
         </div>
       </main>
     </>

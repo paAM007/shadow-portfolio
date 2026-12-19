@@ -1,3 +1,4 @@
+import { Welcome } from "../components/Welcome";
 import { useOps } from "../api/hooks";
 import { ErrorBox, Loading, Panel, Meta } from "../components/ui";
 import { date, dateTime, plain } from "../lib/format";
@@ -40,6 +41,7 @@ export function OpsPage() {
         </div>
       </section>
       <main className="page">
+        <Welcome kind="operations" />
         <div className="grid">
           <div className="s12">
             {o.level !== "ok" && <div className={`note ${LEVEL[o.level].cls}`} role="status" style={{ marginTop: 0 }}>

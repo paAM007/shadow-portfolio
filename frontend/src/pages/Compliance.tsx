@@ -4,6 +4,7 @@ import { Link, useParams } from "react-router-dom";
 import { post } from "../api/client";
 import { useCompliance, useMe } from "../api/hooks";
 import type { ComplianceItem, Decision, ReviewBrief } from "../api/types";
+import { Welcome } from "../components/Welcome";
 import { ErrorBox, Kpi, Loading, Meta, Panel, Seg, MinLength } from "../components/ui";
 import { date, dateTime, pct } from "../lib/format";
 
@@ -182,6 +183,7 @@ export function CompliancePage() {
         </div>
       </section>
       <main className="page">
+        {canDecide && <Welcome kind="compliance" />}
         {!canDecide && <div className="note note-info" style={{ marginTop: 0, marginBottom: 16 }}>Read only: only the compliance team can record them.</div>}
         <Panel
           flush

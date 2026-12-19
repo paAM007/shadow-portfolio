@@ -1,3 +1,4 @@
+import { Welcome } from "../components/Welcome";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { useNavigate, useParams } from "react-router-dom";
@@ -307,7 +308,7 @@ export function AdminPage() {
           </div>
         </div>
       </section>
-      <main className="page">{section === "programmes" ? <Programmes /> : <People />}</main>
+      <main className="page"><Welcome kind="admin" />{section === "programmes" ? <Programmes /> : <People />}</main>
     </>
   );
 }
