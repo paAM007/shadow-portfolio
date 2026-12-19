@@ -109,7 +109,7 @@ export function ReportPage() {
               {shadow.map((r) => (
                 <tr key={r.portfolio_id}>
                   <td className="n">{r.rank}</td>
-                  <th scope="row" className="l">{r.code} <span className="muted">{r.participant ?? r.name}</span></th>
+                  <th scope="row" className="l"><span style={{ whiteSpace: "nowrap" }}>{r.code}</span> <span className="muted">{r.participant ?? r.name}</span></th>
                   <td className={`n ${tone(r.total_return)}`}>{pct(r.total_return, 1, true)}</td>
                   <td className={`n ${tone(r.excess_return)}`}>{pp(r.excess_return, 2)}</td>
                   <td className="n muted">{pp(r.excess_ci_low, 1).replace(" pp", "")} to {pp(r.excess_ci_high, 1)}</td>

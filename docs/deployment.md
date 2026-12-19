@@ -82,7 +82,7 @@ Nothing secret is kept in `.env`, in an image, in the repository or in a log. Ev
 | Database passwords (`postgres`, `shadowpf_owner`, `shadowpf_app`) | `secret/shadowpf/bootstrap`, and the connection strings in `secret/shadowpf/app` | PostgreSQL gets them as files on first start; the API and worker read the connection strings |
 | Demo sign-in signing key (`dev_secret`) | `secret/shadowpf/app` | API, worker |
 | Failure alert webhook (it carries a token) | `secret/shadowpf/app` | API, worker |
-| AI key for reasoning summaries | `secret/shadowpf/ai` | API (read and replace), worker (read) |
+| AI provider, model, endpoint and key for reasoning summaries | `secret/shadowpf/ai` | API (read and replace), worker (read) |
 | Keycloak admin password | `secret/shadowpf/bootstrap` | Keycloak, as a file |
 
 How it fits together:
@@ -90,7 +90,7 @@ How it fits together:
 - On the first start, `vault-init` initialises the vault, turns on its audit log (`/openbao/logs/audit.log`), and generates every secret with 256 bits of randomness. Values that are still in an older `.env` are imported once instead, so an existing database keeps its passwords; delete them from `.env` afterwards.
 - The API and the worker each sign in with their own AppRole and read only their own paths (`deploy/vault/api.hcl`, `deploy/vault/worker.hcl`). Their role id and secret id are files on a volume only that service mounts. A new secret id is issued on every start and the old ones are destroyed. Tokens last an hour.
 - PostgreSQL and Keycloak cannot talk to the vault, so they get their passwords as read-only files (`POSTGRES_PASSWORD_FILE`, ...), never as environment variables.
-- The AI key is set by a programme admin in **Administration, AI summaries**. It goes straight to the vault, is never stored in the database, never logged, and never shown again: the screen shows only its last four characters. Setting or removing it is written to the audit log.
+- The AI provider and key are set by a programme admin in **Administration, AI summaries**. They go straight to the vault and are never stored in the database or logged. The key is never shown again: the screen shows only its last four characters. Every change is written to the audit log.
 - The unseal key and the root token are kept in the `vault-keys` volume, which only `vault-init` mounts.
 
 To change the alert webhook, or any other stored setting:
@@ -129,14 +129,24 @@ The bundled set-up suits a single-host pilot. Before real use:
 
 ## AI summaries of a manager's reasoning
 
-Off until a programme admin adds an Anthropic API key in **Administration, AI summaries**. Then:
+Off until a programme admin sets up a provider in **Administration, AI summaries**. Then:
 
 - A fund manager can ask for a summary of their own decision journal, on the Decision journal page.
 - Leadership and compliance can pick any manager on the leaderboard and ask for a summary of that manager's reasoning: what they believe, how they decide, what has worked, how disciplined their exits and overrides are, and questions for the next review.
 
-The summary is written by Claude (`claude-opus-5-5`, set with `SHADOWPF_AI_MODEL`) from the journal alone: theses, conviction, horizons, exit triggers, overrides, follow-up notes and how each decision has done against the index. Nothing else leaves the platform, and only the journal of a portfolio the person may already see. The journal is passed as data the model is told never to follow as instructions. If a request is refused on safety grounds, it is retried on another model automatically (server-side fallback). Each request is written to the audit log, and each person may ask for 20 an hour (`SHADOWPF_AI_REQUESTS_PER_HOUR`). The programme office does not see results, so it cannot ask for summaries either.
+Any of these providers can write the summary. The admin picks one, the model, and pastes the key; **Test the connection** sends one short request to check them.
 
-Put TLS in front of `web`, using your load balancer or a reverse proxy such as nginx or Traefik.
+| Provider | What to enter |
+|---|---|
+| Anthropic (Claude) | API key. Model defaults to `claude-opus-5-5`; a refused request is retried on another Claude model automatically. |
+| OpenAI | API key and model id. |
+| Azure OpenAI | Resource address (`https://<resource>.openai.azure.com`), deployment name, API key; API version optional. |
+| Google Gemini | API key and model id. |
+| OpenAI-compatible endpoint | Base address (for example `http://ollama:11434/v1` or a vLLM server) and model name; key optional. Use this to keep journals inside your network with a model you host. |
+
+The summary is written from the journal alone: theses, conviction, horizons, exit triggers, overrides, follow-up notes and how each decision has done against the index. Nothing else leaves the platform, and only the journal of a portfolio the person may already see. The journal is passed as data the model is told never to follow as instructions, and the answer is shown as plain text, never as HTML. Each request is written to the audit log, and each person may ask for 20 an hour (`SHADOWPF_AI_REQUESTS_PER_HOUR`). The programme office does not see results, so it cannot ask for summaries either.
+
+The provider, model, endpoint and key are kept together in the vault (`secret/shadowpf/ai`), never in the database. Without a vault, set `SHADOWPF_AI_PROVIDER`, `SHADOWPF_AI_MODEL`, `SHADOWPF_AI_BASE_URL` and the key as the secret file `ai_api_key`.
 
 ## Market data
 

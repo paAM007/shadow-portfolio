@@ -334,7 +334,7 @@ export function ReviewPage() {
       render: (r) => (
         <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
           <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: 4, background: r.kind === "real_fund" ? C.fund : r.portfolio_id === focusId ? C.you : C.other }} />
-          {r.kind === "real_fund" ? <b>Real fund</b> : <span><b>{r.participant ?? r.name}</b><span className="muted"> {r.code}</span></span>}
+          {r.kind === "real_fund" ? <b>Real fund</b> : <span><b>{r.participant ?? r.name}</b><span className="muted" style={{ whiteSpace: "nowrap" }}> {r.code}</span></span>}
         </span>
       ),
     },

@@ -38,44 +38,92 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
 function AiSettings() {
   const qc = useQueryClient();
   const st = useQuery({ queryKey: ["admin", "ai"], queryFn: () => api<AiStatus>("/admin/ai") });
-  const [key, setKey] = useState("");
-  const done = (s: AiStatus) => {
-    qc.setQueryData(["admin", "ai"], s);
-    void qc.invalidateQueries({ queryKey: ["config"] });
-    setKey("");
-  };
-  const save = useMutation({ mutationFn: () => api<AiStatus>("/admin/ai", { method: "PUT", body: JSON.stringify({ api_key: key.trim() }) }), onSuccess: done });
-  const remove = useMutation({ mutationFn: () => del<AiStatus>("/admin/ai"), onSuccess: done });
-  const valid = /^sk-ant-[A-Za-z0-9_-]{14,}$/.test(key.trim());
   const s = st.data;
+  const [form, setForm] = useState<{ provider: string; model: string; base_url: string; api_version: string; api_key: string } | null>(null);
+  const f = form ?? { provider: s?.provider ?? "anthropic", model: s?.model ?? "", base_url: s?.base_url ?? "", api_version: s?.api_version ?? "", api_key: "" };
+  const set = (k: keyof typeof f, v: string) => setForm({ ...f, [k]: v });
+  const info = s?.providers.find((p) => p.id === f.provider);
+  const sameProvider = s?.provider === f.provider && s.has_key;
+  const done = (next: AiStatus) => {
+    qc.setQueryData(["admin", "ai"], next);
+    void qc.invalidateQueries({ queryKey: ["config"] });
+    setForm(null);
+    test.reset();
+  };
+  const save = useMutation({
+    mutationFn: () =>
+      api<AiStatus>("/admin/ai", {
+        method: "PUT",
+        body: JSON.stringify({
+          provider: f.provider,
+          model: f.model.trim(),
+          base_url: f.base_url.trim(),
+          api_version: f.api_version.trim(),
+          ...(f.api_key.trim() ? { api_key: f.api_key.trim() } : {}),
+        }),
+      }),
+    onSuccess: done,
+  });
+  const test = useMutation({ mutationFn: () => post<{ ok: boolean; model: string }>("/admin/ai/test", {}) });
+  const remove = useMutation({ mutationFn: () => del<AiStatus>("/admin/ai"), onSuccess: done });
+  const keyOk = !f.api_key.trim() || /^[\x21-\x7e]{8,400}$/.test(f.api_key.trim());
+  const ready =
+    !!info && keyOk && (!!f.model.trim() || !!info.default_model) && (!info.needs_key || !!f.api_key.trim() || sameProvider) && (!info.needs_base_url || !!f.base_url.trim());
+  const where = (p: string) => (p === "openai_compatible" ? "your own server, inside your network," : "the provider you choose");
   return (
     <Panel
       title="AI summaries"
-      info="Lets the managers, leadership and compliance ask AI to summarise the reasoning in a manager's decision journal. Off until a key is added."
-      sub={s ? (s.enabled ? `On. Key ending ${s.hint ?? "(hidden)"}, model ${s.model}.` : "Off. No AI key has been added.") : undefined}
+      info="Lets managers, leadership and compliance ask AI to summarise the reasoning in a manager's decision journal. Off until a provider is set up."
+      sub={s ? (s.enabled ? `On: ${s.providers.find((p) => p.id === s.provider)?.label ?? s.provider}, model ${s.model}${s.hint ? `, key ending ${s.hint}` : ""}.` : "Off. No AI provider is set up.") : undefined}
     >
       {st.error ? <ErrorBox error={st.error} /> : !s ? <Loading rows={1} /> : s.store !== "vault" ? (
-        <div className="note note-info">This installation keeps secrets in files managed by your platform team, so the key is set there, not here.</div>
+        <div className="note note-info">This installation keeps secrets in files managed by your platform team, so the AI provider is set there, not here.</div>
       ) : (
         <form
           onSubmit={(e: FormEvent) => {
             e.preventDefault();
-            if (valid) save.mutate();
+            if (ready) save.mutate();
           }}
-          style={{ display: "grid", gap: 12, maxWidth: 560 }}
+          style={{ display: "grid", gap: 14, maxWidth: 620, marginTop: 6 }}
         >
-          <Field label={s.enabled ? "Replace the Anthropic API key" : "Anthropic API key"} hint="Stored only in the secrets vault. Nobody can read it back from here, and every change is in the audit trail.">
-            <input className="field" type="password" autoComplete="off" spellCheck={false} value={key} onChange={(e) => setKey(e.target.value)} placeholder="sk-ant-…" aria-invalid={key.length > 0 && !valid} />
+          <Field label="Provider" hint={`Journal text is sent to ${where(f.provider)} when someone asks for a summary.`}>
+            <select className="field" value={f.provider} onChange={(e) => setForm({ ...f, provider: e.target.value, model: "", base_url: "", api_version: "", api_key: "" })}>
+              {s.providers.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+            </select>
           </Field>
+          {info?.needs_base_url && (
+            <Field label={f.provider === "azure_openai" ? "Azure OpenAI resource address" : "Endpoint address"} hint={f.provider === "openai_compatible" ? "The server's OpenAI-compatible base address, usually ending in /v1. http is allowed for a server inside your network." : "https only."}>
+              <input className="field" value={f.base_url} onChange={(e) => set("base_url", e.target.value)} placeholder={info.base_url_hint} spellCheck={false} autoComplete="off" />
+            </Field>
+          )}
+          <Field label={f.provider === "azure_openai" ? "Deployment name" : "Model"} hint={info?.default_model ? `Leave empty for ${info.default_model}.` : undefined}>
+            <input className="field" value={f.model} onChange={(e) => set("model", e.target.value)} placeholder={info?.model_hint ?? ""} spellCheck={false} autoComplete="off" />
+          </Field>
+          {f.provider === "azure_openai" && (
+            <Field label="API version" hint="Leave empty for the default.">
+              <input className="field" value={f.api_version} onChange={(e) => set("api_version", e.target.value)} placeholder="2024-10-21" spellCheck={false} autoComplete="off" />
+            </Field>
+          )}
+          <Field
+            label={info?.needs_key ? (sameProvider ? "Replace the API key (optional)" : "API key") : "API key (optional)"}
+            hint="Stored only in the secrets vault. Nobody can read it back from here, and every change is in the audit trail."
+          >
+            <input className="field" type="password" autoComplete="off" spellCheck={false} value={f.api_key} onChange={(e) => set("api_key", e.target.value)} placeholder={sameProvider ? `Keep the key ending ${s.hint ?? ""}` : "Paste the key"} aria-invalid={!keyOk} />
+          </Field>
+          {!keyOk && <div className="hint" style={{ color: "var(--bad)" }}>A key has no spaces and is at least 8 characters.</div>}
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-            <button type="submit" className="btn btn-primary" disabled={!valid || save.isPending}>{save.isPending ? "Saving" : s.enabled ? "Replace key" : "Turn on AI summaries"}</button>
+            <button type="submit" className="btn btn-primary" disabled={!ready || save.isPending}>{save.isPending ? "Saving" : s.enabled ? "Save changes" : "Turn on AI summaries"}</button>
+            {s.enabled && !form && (
+              <button type="button" className="btn" disabled={test.isPending} onClick={() => test.mutate()}>{test.isPending ? "Testing" : "Test the connection"}</button>
+            )}
             {s.enabled && (
-              <button type="button" className="btn" disabled={remove.isPending} onClick={() => { if (window.confirm("Turn off AI summaries and delete the key from the vault?")) remove.mutate(); }}>
-                Turn off and delete key
+              <button type="button" className="btn" disabled={remove.isPending} onClick={() => { if (window.confirm(s.has_key ? "Turn off AI summaries and delete the key from the vault?" : "Turn off AI summaries?")) remove.mutate(); }}>
+                {s.has_key ? "Turn off and delete key" : "Turn off"}
               </button>
             )}
           </div>
-          {(save.error || remove.error) && <ErrorBox error={save.error ?? remove.error} />}
+          {test.data && <div className="note note-good" role="status">Connected. {test.data.model} answered.</div>}
+          {(save.error || remove.error || test.error) && <ErrorBox error={save.error ?? remove.error ?? test.error} />}
         </form>
       )}
     </Panel>

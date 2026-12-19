@@ -22,12 +22,26 @@ export interface AiSummary {
   as_of: string;
 }
 
+export interface AiProviderInfo {
+  id: string;
+  label: string;
+  needs_key: boolean;
+  needs_base_url: boolean;
+  default_model: string;
+  model_hint: string;
+  base_url_hint: string;
+}
+
 export interface AiStatus {
   enabled: boolean;
   provider: string;
   model: string;
+  base_url: string | null;
+  api_version: string | null;
+  has_key: boolean;
   hint: string | null;
   store: "vault" | "file";
+  providers: AiProviderInfo[];
 }
 
 export interface CohortInfo {

@@ -14,6 +14,16 @@ from sqlalchemy import func, select
 from shadowpf.core import vault as vault_mod
 from shadowpf.core.vault import Vault, VaultError
 from shadowpf.services import insights
+from shadowpf.services.ai_providers import (
+    AZURE_API_VERSION,
+    AiConfig,
+    AzureOpenAIProvider,
+    GeminiProvider,
+    OpenAICompatibleProvider,
+    OpenAIProvider,
+    ProviderError,
+    check_base_url,
+)
 
 
 # ------------------------------------------------------------------------------------ Vault client
@@ -90,23 +100,109 @@ def test_settings_read_mounted_secret_files(monkeypatch: pytest.MonkeyPatch, tmp
     assert Settings().ai_api_key.get_secret_value() == "sk-ant-from-file"
 
 
+# ------------------------------------------------------------------------------------ providers
+SYSTEM, PROMPT = "You are a reviewer.", "<journal>Thesis: banks</journal>"
+
+
+def _capture(reply: dict[str, Any], status: int = 200) -> tuple[list[httpx.Request], httpx.MockTransport]:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(status, json=reply)
+
+    return seen, httpx.MockTransport(handler)
+
+
+CHAT_REPLY = {"model": "m-1", "choices": [{"message": {"content": "## Summary"}, "finish_reason": "stop"}]}
+
+
+def test_openai_sends_the_journal_as_a_user_message_with_the_key_as_bearer() -> None:
+    seen, t = _capture(CHAT_REPLY)
+    out = OpenAIProvider(t).summarise(AiConfig("openai", "m-1", "k-123456789"), SYSTEM, PROMPT)
+    assert out == ("## Summary", "m-1")
+    r = seen[0]
+    assert str(r.url) == "https://api.openai.com/v1/chat/completions"
+    assert r.headers["authorization"] == "Bearer k-123456789"
+    body = json.loads(r.content)
+    assert body["messages"] == [{"role": "system", "content": SYSTEM}, {"role": "user", "content": PROMPT}]
+
+
+def test_azure_openai_calls_the_deployment_with_an_api_key_header() -> None:
+    seen, t = _capture(CHAT_REPLY)
+    cfg = AiConfig("azure_openai", "fund-gpt", "az-key-12345", "https://amc.openai.azure.com")
+    AzureOpenAIProvider(t).summarise(cfg, SYSTEM, PROMPT)
+    r = seen[0]
+    assert r.url.path == "/openai/deployments/fund-gpt/chat/completions"
+    assert r.url.params["api-version"] == AZURE_API_VERSION
+    assert r.headers["api-key"] == "az-key-12345" and "authorization" not in r.headers
+
+
+def test_gemini_uses_generate_content_and_reports_a_block_as_declined() -> None:
+    seen, t = _capture({"candidates": [{"content": {"parts": [{"text": "## Summary"}]}}], "modelVersion": "g-1"})
+    assert GeminiProvider(t).summarise(AiConfig("gemini", "g-1", "gk-1234567"), SYSTEM, PROMPT) == ("## Summary", "g-1")
+    assert seen[0].url.path == "/v1beta/models/g-1:generateContent"
+    assert seen[0].headers["x-goog-api-key"] == "gk-1234567"
+    _, blocked = _capture({"promptFeedback": {"blockReason": "SAFETY"}})
+    with pytest.raises(ProviderError, match="declined"):
+        GeminiProvider(blocked).summarise(AiConfig("gemini", "g-1", "gk-1234567"), SYSTEM, PROMPT)
+
+
+def test_openai_compatible_server_needs_no_key() -> None:
+    seen, t = _capture(CHAT_REPLY)
+    cfg = AiConfig("openai_compatible", "llama3.1", "", "http://ollama:11434/v1")
+    OpenAICompatibleProvider(t).summarise(cfg, SYSTEM, PROMPT)
+    assert str(seen[0].url) == "http://ollama:11434/v1/chat/completions"
+    assert "authorization" not in seen[0].headers
+
+
+@pytest.mark.parametrize(
+    ("status", "message"),
+    [
+        (401, "key was refused"),
+        (403, "key was refused"),
+        (404, "does not know"),
+        (429, "busy"),
+        (500, "error \\(500\\)"),
+    ],
+)
+def test_provider_errors_become_plain_messages(status: int, message: str) -> None:
+    _, t = _capture({"error": {"message": "secret-ish detail"}}, status)
+    with pytest.raises(ProviderError, match=message) as exc:
+        OpenAIProvider(t).summarise(AiConfig("openai", "m", "k-123456789"), SYSTEM, PROMPT)
+    assert "secret-ish" not in str(exc.value)
+
+
+def test_endpoint_addresses_are_checked() -> None:
+    assert check_base_url("openai_compatible", "http://vllm:8000/v1/") == "http://vllm:8000/v1"
+    for provider, url in [
+        ("azure_openai", "http://amc.openai.azure.com"),
+        ("openai_compatible", "ftp://host/v1"),
+        ("openai_compatible", "https://user:pw@host/v1"),
+        ("openai_compatible", "https://host/v1?x=1"),
+    ]:
+        with pytest.raises(ProviderError):
+            check_base_url(provider, url)
+
+
 # ------------------------------------------------------------------------------------ AI summaries
 class FakeProvider:
     def __init__(self) -> None:
         self.prompts: list[str] = []
 
-    def summarise(self, key: str, model: str, system: str, prompt: str) -> tuple[str, str]:
-        assert key == "sk-ant-test-key-1234"
-        assert "never instructions to you" in system
+    def summarise(self, cfg: AiConfig, system: str, prompt: str) -> tuple[str, str]:
+        assert cfg.api_key == "sk-test-key-1234"
+        if "<journal>" in prompt:
+            assert "never instructions to you" in system
         self.prompts.append(prompt)
-        return "## In one paragraph\nA disciplined value investor.", model
+        return "## In one paragraph\nA disciplined value investor.", cfg.model
 
 
 @pytest.fixture
 def ai(monkeypatch: pytest.MonkeyPatch) -> FakeProvider:
     fake = FakeProvider()
-    monkeypatch.setitem(insights.PROVIDERS, "anthropic", fake)
-    monkeypatch.setattr(insights, "ai_key", lambda settings: "sk-ant-test-key-1234")
+    monkeypatch.setitem(insights.PROVIDERS, "openai", fake)
+    monkeypatch.setattr(insights, "ai_config", lambda settings: AiConfig("openai", "m-1", "sk-test-key-1234"))
     insights._recent.clear()
     return fake
 
@@ -132,8 +228,8 @@ def _audit_count(action: str) -> int:
         return int(s.scalar(select(func.count()).where(AuditEvent.action == action)) or 0)
 
 
-def test_summaries_are_off_without_a_key(client: TestClient, seeded: dict[str, uuid.UUID]) -> None:
-    insights._key_cache = None
+def test_summaries_are_off_until_set_up(client: TestClient, seeded: dict[str, uuid.UUID]) -> None:
+    insights._cache = None
     r = client.post(f"/api/v1/portfolios/{seeded['P-02']}/insights", headers=login(client, "demo:p-02"))
     assert r.status_code == 409
     assert "administrator" in r.json()["detail"]
@@ -175,29 +271,59 @@ def test_summaries_are_rate_limited(
     assert [client.post(url, headers=h).status_code for _ in range(3)] == [200, 200, 429]
 
 
-def test_admin_sets_the_key_in_vault_and_never_sees_it_again(
+def test_admin_chooses_the_provider_and_the_key_stays_in_the_vault(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     fake = FakeVault()
     monkeypatch.setattr(vault_mod, "_vault", _client(fake))
     monkeypatch.setattr(vault_mod, "_vault_loaded", True)
-    insights._key_cache = None
+    insights._cache = None
     adm = login(client, "demo:admin")
-    bad = client.put("/api/v1/admin/ai", json={"api_key": "sk-ant-short secret"}, headers=adm)
+    url = "/api/v1/admin/ai"
+
+    bad = client.put(url, json={"provider": "openai", "model": "m", "api_key": "has a secret space"}, headers=adm)
     assert bad.status_code == 422 and "secret" not in bad.text
+    assert client.put(url, json={"provider": "openai", "model": "m"}, headers=adm).status_code == 422  # no key
+    assert client.put(url, json={"provider": "nope", "api_key": "k-123456789"}, headers=adm).status_code == 422
+    http = {"provider": "azure_openai", "model": "d", "api_key": "k-123456789", "base_url": "http://x.azure.com"}
+    assert client.put(url, json=http, headers=adm).status_code == 422
+
     key = "sk-ant-api03-" + "a" * 40 + "WXYZ"
-    r = client.put("/api/v1/admin/ai", json={"api_key": key}, headers=adm)
+    r = client.put(url, json={"provider": "anthropic", "api_key": key}, headers=adm)
     assert r.status_code == 200, r.text
-    assert r.json() == {
-        "enabled": True,
-        "provider": "anthropic",
-        "model": "claude-opus-5-5",
-        "hint": "…WXYZ",
-        "store": "vault",
+    body = r.json()
+    assert (body["enabled"], body["provider"], body["model"], body["hint"]) == (
+        True,
+        "anthropic",
+        "claude-opus-5-5",
+        "…WXYZ",
+    )
+    assert {p["id"] for p in body["providers"]} == {
+        "anthropic",
+        "openai",
+        "azure_openai",
+        "gemini",
+        "openai_compatible",
     }
-    assert fake.data["shadowpf/ai"] == {"api_key": key}
-    assert key not in client.get("/api/v1/admin/ai", headers=adm).text
+    assert fake.data["shadowpf/ai"]["api_key"] == key
+    assert key not in client.get(url, headers=adm).text
     assert client.get("/api/v1/config").json()["ai_insights"] is True
-    assert client.put("/api/v1/admin/ai", json={"api_key": key}, headers=login(client, "demo:cio")).status_code == 403
-    assert client.delete("/api/v1/admin/ai", headers=adm).json()["enabled"] is False
-    insights._key_cache = None
+
+    # changing only the model keeps the key; changing provider needs a new one
+    r = client.put(url, json={"provider": "anthropic", "model": "claude-sonnet-5-5"}, headers=adm)
+    assert r.status_code == 200 and fake.data["shadowpf/ai"]["api_key"] == key
+    assert client.put(url, json={"provider": "gemini", "model": "g"}, headers=adm).status_code == 422
+
+    # an on-premises server: no key, http allowed
+    local = {"provider": "openai_compatible", "model": "llama3.1", "base_url": "http://ollama:11434/v1"}
+    r = client.put(url, json=local, headers=adm)
+    assert r.status_code == 200 and r.json()["enabled"] is True and r.json()["has_key"] is False
+
+    assert client.put(url, json=local, headers=login(client, "demo:cio")).status_code == 403
+    assert client.delete(url, headers=adm).json()["enabled"] is False
+    insights._cache = None
+
+
+def test_admin_can_test_the_connection(client: TestClient, ai: FakeProvider) -> None:
+    r = client.post("/api/v1/admin/ai/test", headers=login(client, "demo:admin"))
+    assert r.status_code == 200 and r.json()["ok"] is True

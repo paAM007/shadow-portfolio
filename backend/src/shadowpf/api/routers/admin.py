@@ -301,45 +301,85 @@ def start(cohort_id: uuid.UUID, request: Request, admin: AdminDep) -> dict[str, 
         return {"status": "active", "start_date": c.start_date}
 
 
-# ------------------------------------------------------------------------------------ AI key
-class AiKeyIn(BaseModel):
-    # Checked in the endpoint, not here: a validation error would echo the submitted key back.
-    api_key: SecretStr
+# ------------------------------------------------------------------------------------ AI provider
+class AiSettingsIn(BaseModel):
+    provider: str = Field(max_length=40)
+    model: str = Field(default="", max_length=200)
+    # Checked in the endpoint, not by the model: a validation error would echo the submitted key back.
+    # Leave it out to keep the stored key (same provider only).
+    api_key: SecretStr | None = None
+    base_url: str = Field(default="", max_length=300)
+    api_version: str = Field(default="", max_length=40, pattern=r"^[0-9A-Za-z.\-]*$")
 
 
-KEY_SHAPE = re.compile(r"^sk-ant-[A-Za-z0-9_\-]{14,300}$")
+KEY_SHAPE = re.compile(r"^[\x21-\x7e]{8,400}$")  # printable, no spaces
+
+
+def _ai_error(exc: Exception) -> HTTPException:
+    return HTTPException(getattr(exc, "status", status.HTTP_503_SERVICE_UNAVAILABLE), str(exc))
 
 
 @router.get("/ai")
 def ai_status(_: AdminDep) -> dict[str, Any]:
-    """Whether AI summaries are on. The key itself is never returned, only its last four characters."""
+    """The AI provider set up for summaries. The key itself is never returned, only its last four characters."""
     try:
         return insights.key_status(get_settings())
     except VaultError as exc:
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from None
+        raise _ai_error(exc) from None
 
 
 @router.put("/ai")
-def ai_set_key(body: AiKeyIn, request: Request, admin: AdminDep) -> dict[str, Any]:
-    """Store the AI key in Vault. It is written there only, never to the database or a log."""
-    key = body.api_key.get_secret_value().strip()
-    if not KEY_SHAPE.match(key):
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "That does not look like an Anthropic API key.")
+def ai_save(body: AiSettingsIn, request: Request, admin: AdminDep) -> dict[str, Any]:
+    """Choose the provider, model and endpoint and store the key. All of it goes to the vault only."""
+    key = body.api_key.get_secret_value().strip() if body.api_key is not None else None
+    if key == "":
+        key = None
+    if key is not None and not KEY_SHAPE.match(key):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "That does not look like an API key.")
     try:
-        insights.set_key(key)
+        insights.save_config(get_settings(), body.provider, body.model, key, body.base_url, body.api_version)
+        out = insights.key_status(get_settings())
     except (insights.InsightsError, VaultError) as exc:
-        raise HTTPException(getattr(exc, "status", 503), str(exc)) from None
+        raise _ai_error(exc) from None
     with owner_session() as s:
-        audit(s, admin.actor, "ai.key.set", "setting", "ai_api_key", {"hint": key[-4:]}, client_ip(request))
-    return insights.key_status(get_settings())
+        audit(
+            s,
+            admin.actor,
+            "ai.settings.changed",
+            "setting",
+            "ai",
+            {
+                "provider": out["provider"],
+                "model": out["model"],
+                "base_url": out["base_url"],
+                "key_changed": key is not None,
+                "hint": out["hint"],
+            },
+            client_ip(request),
+        )
+    return out
+
+
+@router.post("/ai/test")
+def ai_test(request: Request, admin: AdminDep) -> dict[str, Any]:
+    """Send one short request to the provider to check the key, model and endpoint."""
+    try:
+        out = insights.test_connection(get_settings())
+    except (insights.InsightsError, VaultError) as exc:
+        raise _ai_error(exc) from None
+    with owner_session() as s:
+        audit(s, admin.actor, "ai.settings.tested", "setting", "ai", {"model": out["model"]}, client_ip(request))
+    return out
 
 
 @router.delete("/ai")
-def ai_remove_key(request: Request, admin: AdminDep) -> dict[str, Any]:
+def ai_turn_off(request: Request, admin: AdminDep) -> dict[str, Any]:
+    """Turn AI summaries off and delete the stored key."""
     try:
-        insights.set_key("")
+        insights.turn_off()
+        out = insights.key_status(get_settings())
     except (insights.InsightsError, VaultError) as exc:
-        raise HTTPException(getattr(exc, "status", 503), str(exc)) from None
+        raise _ai_error(exc) from None
     with owner_session() as s:
-        audit(s, admin.actor, "ai.key.removed", "setting", "ai_api_key", {}, client_ip(request))
-    return insights.key_status(get_settings())
+        audit(s, admin.actor, "ai.settings.removed", "setting", "ai", {}, client_ip(request))
+    return out

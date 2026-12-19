@@ -86,11 +86,13 @@ class Settings(BaseSettings):
     alert_webhook_url: SecretStr = SecretStr("")
     # Days an override or breach may wait for a compliance decision before it is flagged as late.
     review_sla_days: int = Field(default=5, ge=1, le=60)
-    # Optional AI summaries of a manager's decision journal. Off until a key is set: an administrator
-    # puts it in Vault from the app, or (without Vault) the platform team mounts it as a secret file.
-    ai_provider: str = Field(default="anthropic", pattern=r"^(anthropic)$")
-    ai_model: str = "claude-opus-5-5"
+    # Optional AI summaries of a manager's decision journal. Off until set up: an administrator picks the
+    # provider and key in the app (kept in the vault), or the platform team mounts them as secret files.
+    ai_provider: str = Field(default="anthropic", pattern=r"^(anthropic|openai|azure_openai|gemini|openai_compatible)$")
+    ai_model: str = ""  # empty: the provider's default (claude-opus-5-5 for Anthropic)
     ai_api_key: SecretStr = SecretStr("")
+    ai_base_url: str = ""  # Azure OpenAI resource, or an OpenAI-compatible server such as http://ollama:11434/v1
+    ai_api_version: str = ""  # Azure OpenAI only
     ai_requests_per_hour: int = Field(default=20, ge=1, le=500)  # per person
 
     @classmethod

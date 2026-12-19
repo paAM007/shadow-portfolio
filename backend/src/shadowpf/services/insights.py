@@ -1,7 +1,8 @@
 """AI summaries of a manager's decision journal: what they believe, how they decide, and how it has gone.
 
-Off until an AI key exists. The key is read from Vault (``secret/shadowpf/ai``) each time it is needed,
-falling back to the ``ai_api_key`` setting (a mounted secret file) when the app runs without Vault.
+Off until an administrator picks a provider (Anthropic, OpenAI, Azure OpenAI, Google Gemini or any
+OpenAI-compatible server, see :mod:`.ai_providers`) and adds its key. The choice and the key are kept in
+the vault (``secret/shadowpf/ai``); without a vault they come from settings (mounted secret files).
 The journal text is sent to the provider as data inside tags, never as instructions, and only the
 journal of a portfolio the person may already read. Every request is written to the audit trail.
 """
@@ -13,7 +14,7 @@ import time
 from collections import defaultdict, deque
 from dataclasses import dataclass
 from datetime import date
-from typing import Any, Protocol
+from typing import Any
 
 from sqlalchemy.orm import Session
 
@@ -22,6 +23,7 @@ from shadowpf.core.vault import AI_PATH, VaultError, get_vault
 from shadowpf.db.models import Cohort, Portfolio
 
 from . import views
+from .ai_providers import CATALOGUE, PROVIDERS, AiConfig, Provider, ProviderError, check_base_url
 
 HORIZON = {
     "under_3m": "under 3 months",
@@ -68,90 +70,149 @@ class Summary:
     as_of: date
 
 
-class Provider(Protocol):
-    def summarise(self, key: str, model: str, system: str, prompt: str) -> tuple[str, str]: ...
+# ------------------------------------------------------------------------------------ configuration
+_cache: tuple[float, AiConfig] | None = None
+NO_VAULT = "This deployment has no vault: the platform team sets the AI settings as secret files."
+SETTING_KEYS = ("provider", "model", "api_key", "base_url", "api_version")
 
 
-class AnthropicProvider:
-    """Claude through the official SDK. A refused request falls back to another model server-side."""
+def ai_config(settings: Settings) -> AiConfig:
+    """The provider, model, endpoint and key, from the vault (set by an administrator) or else from settings.
 
-    def summarise(self, key: str, model: str, system: str, prompt: str) -> tuple[str, str]:
-        import anthropic
-
-        client = anthropic.Anthropic(api_key=key, timeout=120.0, max_retries=2)
-        try:
-            msg = client.beta.messages.create(
-                model=model,
-                max_tokens=8000,
-                system=system,
-                thinking={"type": "adaptive"},
-                output_config={"effort": "medium"},
-                betas=["server-side-fallback-2026-07-01"],
-                fallbacks="default",
-                messages=[{"role": "user", "content": prompt}],
-            )
-        except anthropic.AuthenticationError as exc:
-            raise InsightsError("The AI key was refused. An administrator can replace it.", 502) from exc
-        except anthropic.PermissionDeniedError as exc:
-            raise InsightsError("The AI key may not use this model.", 502) from exc
-        except anthropic.RateLimitError as exc:
-            raise InsightsError("The AI provider is busy. Try again in a minute.", 503) from exc
-        except anthropic.APIStatusError as exc:
-            raise InsightsError(f"The AI provider returned an error ({exc.status_code}).", 502) from exc
-        except anthropic.APIConnectionError as exc:
-            raise InsightsError("The AI provider could not be reached.", 503) from exc
-        if msg.stop_reason == "refusal":
-            raise InsightsError("The AI declined to summarise this journal.", 502)
-        text = "".join(b.text for b in msg.content if b.type == "text").strip()
-        if not text:
-            raise InsightsError("The AI returned an empty summary.", 502)
-        return text, msg.model
-
-
-PROVIDERS: dict[str, Provider] = {"anthropic": AnthropicProvider()}
-
-
-# ------------------------------------------------------------------------------------ key
-_key_cache: tuple[float, str] | None = None
-
-
-def ai_key(settings: Settings) -> str:
-    """The AI key, re-read from Vault at most every 30 seconds. Held in memory only, never logged."""
-    global _key_cache
+    Re-read at most every 30 seconds. Held in memory only and never logged.
+    """
+    global _cache
     now = time.monotonic()
-    if _key_cache and now - _key_cache[0] < 30:
-        return _key_cache[1]
-    key = ""
+    if _cache and now - _cache[0] < 30:
+        return _cache[1]
+    stored: dict[str, str] = {}
     v = get_vault()
     if v is not None:
         try:
-            key = v.read(AI_PATH).get("api_key", "")
+            stored = v.read(AI_PATH)
         except VaultError:
-            key = ""
-    key = key or settings.ai_api_key.get_secret_value()
-    _key_cache = (now, key)
-    return key
+            stored = {}
+    if stored.get("provider"):
+        provider = stored["provider"]
+        cfg = AiConfig(
+            provider=provider,
+            model=stored.get("model") or CATALOGUE.get(provider, CATALOGUE["anthropic"]).default_model,
+            api_key=stored.get("api_key", ""),
+            base_url=stored.get("base_url", ""),
+            api_version=stored.get("api_version", ""),
+        )
+    else:  # no choice made in the app: the deployment's settings (mounted secret file or environment)
+        cfg = AiConfig(
+            provider=settings.ai_provider,
+            model=settings.ai_model or CATALOGUE[settings.ai_provider].default_model,
+            api_key=stored.get("api_key") or settings.ai_api_key.get_secret_value(),
+            base_url=settings.ai_base_url,
+            api_version=settings.ai_api_version,
+        )
+    _cache = (now, cfg)
+    return cfg
+
+
+def is_enabled(cfg: AiConfig) -> bool:
+    info = CATALOGUE.get(cfg.provider)
+    if info is None or not cfg.model:
+        return False
+    if info.needs_key and not cfg.api_key:
+        return False
+    return not (info.needs_base_url and not cfg.base_url)
 
 
 def key_status(settings: Settings) -> dict[str, Any]:
-    """Whether a key is set and where it is kept. Never the key itself."""
-    key = ai_key(settings)
+    """What is configured, never the key itself: only its last four characters."""
+    cfg = ai_config(settings)
+    key = cfg.api_key
     return {
-        "enabled": bool(key),
-        "provider": settings.ai_provider,
-        "model": settings.ai_model,
+        "enabled": is_enabled(cfg),
+        "provider": cfg.provider,
+        "model": cfg.model,
+        "base_url": cfg.base_url or None,
+        "api_version": cfg.api_version or None,
+        "has_key": bool(key),
         "hint": f"…{key[-4:]}" if len(key) >= 12 else None,
         "store": "vault" if get_vault() is not None else "file",
+        "providers": [
+            {
+                "id": p.id,
+                "label": p.label,
+                "needs_key": p.needs_key,
+                "needs_base_url": p.needs_base_url,
+                "default_model": p.default_model,
+                "model_hint": p.model_hint,
+                "base_url_hint": p.base_url_hint,
+            }
+            for p in CATALOGUE.values()
+        ],
     }
 
 
-def set_key(key: str) -> None:
-    global _key_cache
+def save_config(
+    settings: Settings, provider: str, model: str, api_key: str | None, base_url: str, api_version: str
+) -> None:
+    """Store the administrator's choice in the vault. No key keeps the stored one if the provider is unchanged."""
+    global _cache
     v = get_vault()
     if v is None:
-        raise InsightsError("This deployment has no Vault: the platform team sets the key as a secret file.", 409)
-    v.write(AI_PATH, {"api_key": key} if key else {})
-    _key_cache = None
+        raise InsightsError(NO_VAULT, 409)
+    info = CATALOGUE.get(provider)
+    if info is None:
+        raise InsightsError("Unknown AI provider.", 422)
+    try:
+        base_url = check_base_url(provider, base_url)
+    except ProviderError as exc:
+        raise InsightsError(str(exc), 422) from None
+    current = ai_config(settings)
+    if api_key is None:
+        api_key = current.api_key if current.provider == provider else ""
+    model = model.strip() or info.default_model
+    if not model:
+        raise InsightsError("Enter the model (or, for Azure, the deployment name).", 422)
+    if info.needs_key and not api_key:
+        raise InsightsError("Enter the API key for this provider.", 422)
+    if info.needs_base_url and not base_url:
+        raise InsightsError("Enter the endpoint address for this provider.", 422)
+    v.write(
+        AI_PATH,
+        {
+            "provider": provider,
+            "model": model,
+            "api_key": api_key,
+            "base_url": base_url,
+            "api_version": api_version.strip() if provider == "azure_openai" else "",
+        },
+    )
+    _cache = None
+
+
+def turn_off() -> None:
+    global _cache
+    v = get_vault()
+    if v is None:
+        raise InsightsError(NO_VAULT, 409)
+    v.write(AI_PATH, {})
+    _cache = None
+
+
+def call(cfg: AiConfig, system: str, prompt: str, provider: Provider | None = None) -> tuple[str, str]:
+    try:
+        text, model = (provider or PROVIDERS[cfg.provider]).summarise(cfg, system, prompt)
+    except ProviderError as exc:
+        raise InsightsError(str(exc), exc.status) from None
+    if not text:
+        raise InsightsError("The AI returned an empty answer.", 502)
+    return text, model
+
+
+def test_connection(settings: Settings) -> dict[str, Any]:
+    cfg = ai_config(settings)
+    if not is_enabled(cfg):
+        raise InsightsError("AI summaries are off: choose a provider and add its key first.", 409)
+    text, model = call(cfg, "Reply with the single word OK.", "Are you there?")
+    return {"ok": True, "model": model, "reply": text[:40]}
 
 
 # ------------------------------------------------------------------------------------ rate limit
@@ -211,9 +272,9 @@ def summarise(
     actor: str,
     provider: Provider | None = None,
 ) -> Summary:
-    key = ai_key(settings)
-    if not key:
-        raise InsightsError("AI summaries are off: an administrator has not added an AI key.", 409)
+    cfg = ai_config(settings)
+    if not is_enabled(cfg):
+        raise InsightsError("AI summaries are off: an administrator has not set up an AI provider.", 409)
     digest, n, total = journal_digest(s, p, upto)
     if n == 0:
         raise InsightsError("There are no journal entries to summarise yet.", 409)
@@ -225,7 +286,7 @@ def summarise(
         f"Entries below: the {n} most recent of {total}, oldest first.\n"
     )
     prompt = f"{head}\n<journal>\n{digest}</journal>\n\nSummarise this manager's reasoning as instructed."
-    text, model = (provider or PROVIDERS[settings.ai_provider]).summarise(key, settings.ai_model, SYSTEM, prompt)
+    text, model = call(cfg, SYSTEM, prompt, provider)
     return Summary(text=text, model=model, entries=n, total_entries=total, as_of=upto)
 
 

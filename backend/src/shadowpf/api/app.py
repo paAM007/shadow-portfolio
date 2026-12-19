@@ -115,7 +115,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "environment": settings.environment.value,
             "idle_timeout_minutes": settings.idle_timeout_minutes,
             "brand": settings.brand,
-            "ai_insights": insights.key_status(settings)["enabled"],
+            "ai_insights": insights.is_enabled(insights.ai_config(settings)),
         }
 
     for r in (general.router, portfolios.router, review.router, compliance.router, admin.router, ops.router):
