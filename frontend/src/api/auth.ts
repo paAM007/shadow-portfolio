@@ -20,6 +20,11 @@ export async function loadConfig(): Promise<PublicConfig> {
   if (!res.ok) throw new Error("The server is not reachable.");
   const cfg = (await res.json()) as PublicConfig;
   mode = cfg.auth_mode;
+  // A demo token left over from before the server moved to single sign-on is worthless: drop it.
+  if (cfg.auth_mode !== "dev" && sessionStorage.getItem(DEV_KEY)) {
+    sessionStorage.removeItem(DEV_KEY);
+    emit();
+  }
   if (cfg.auth_mode === "oidc" && cfg.oidc) {
     manager = new UserManager({
       authority: cfg.oidc.issuer,
@@ -69,12 +74,21 @@ export async function completeOidcSignIn(): Promise<string> {
   return typeof user?.state === "string" ? user.state : "/";
 }
 
+/** Forget a session the server no longer accepts, without a round trip to the identity provider. */
+export async function forgetSession(): Promise<void> {
+  sessionStorage.removeItem(DEV_KEY);
+  await manager?.removeUser();
+  emit();
+}
+
 export async function signOut(): Promise<void> {
   sessionStorage.removeItem(DEV_KEY);
   if (mode === "oidc" && manager) {
+    // Pass the ID token so the identity provider ends its session without asking "Do you want to log out?".
+    const user = await manager.getUser();
     await manager.removeUser();
     emit();
-    await manager.signoutRedirect().catch(() => undefined);
+    await manager.signoutRedirect({ id_token_hint: user?.id_token }).catch(() => undefined);
     return;
   }
   emit();

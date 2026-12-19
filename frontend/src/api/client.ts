@@ -1,5 +1,5 @@
 // A small fetch wrapper: bearer token, JSON, and errors the UI can show as they are.
-import { getToken, signOut } from "./auth";
+import { forgetSession, getToken } from "./auth";
 
 export class ApiError extends Error {
   status: number;
@@ -30,8 +30,9 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
   if (token) headers.set("Authorization", `Bearer ${token}`);
   const res = await fetch(`/api/v1${path}`, { ...init, headers });
-  if (res.status === 401 && token) {
-    await signOut();
+  if (res.status === 401) {
+    // Expired, revoked, or signed by a key the server no longer trusts: back to the sign-in page.
+    await forgetSession();
     throw new ApiError(401, "Your session has ended. Sign in again.", null);
   }
   const text = await res.text();
