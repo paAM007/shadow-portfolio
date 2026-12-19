@@ -142,7 +142,8 @@ def _post(url: str, headers: dict[str, str], body: dict[str, Any], transport: ht
             r = c.post(url, headers=headers, json=body)
     except httpx.HTTPError as exc:
         raise ProviderError("The AI provider could not be reached.", 503) from exc
-    if r.status_code in (401, 403):
+    # Gemini answers a bad key with 400 API_KEY_INVALID rather than 401.
+    if r.status_code in (401, 403) or (r.status_code == 400 and "API_KEY_INVALID" in r.text):
         raise ProviderError("The AI key was refused. An administrator can replace it.")
     if r.status_code == 404:
         raise ProviderError("The AI provider does not know this model or endpoint.")

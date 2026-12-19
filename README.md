@@ -4,10 +4,12 @@
 
 Shadow Portfolio is an open-source platform that a mutual fund house hosts itself. Each person chosen by leadership gets a paper copy of a live scheme: same starting book, same net assets, same subscriptions, SIPs and redemptions, same TER, same transaction charges, and the same SEBI and house investment limits checked before every order. Every order carries a written thesis that is sealed when it is placed. After a year or more, leadership compares everyone against the real fund and the benchmark, with risk-adjusted returns, attribution and a record of every decision.
 
-![Leadership view: cohort growth, risk and return, attribution, leaderboard](docs/images/leadership.png)
+![Leadership overview: who leads, what needs attention today, growth and risk against the real fund](docs/images/leadership.png)
 
-| A participant's portfolio | Order ticket with live pre-trade checks |
+| Leaderboard with a verdict on luck versus skill | Compliance queue |
 |---|---|
+| ![Leaderboard](docs/images/leaderboard.png) | ![Compliance queue](docs/images/compliance.png) |
+| **A fund manager's portfolio** | **Order ticket with live pre-trade checks** |
 | ![Portfolio overview](docs/images/portfolio.png) | ![Order ticket](docs/images/order-ticket.png) |
 
 The screenshots use the built-in demo programme. It runs on real, public data: every NSE session's prices, the Nifty 500 universe, and Parag Parikh Flexi Cap Fund as the real fund (its NAVs from AMFI and its monthly holdings from the AMC's disclosures). The twelve fund managers, the AMC staff and their decisions are fictional. `SHADOWPF_DEMO_DATA=sample` swaps in an offline, entirely synthetic market.

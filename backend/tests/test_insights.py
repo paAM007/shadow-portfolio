@@ -148,6 +148,14 @@ def test_gemini_uses_generate_content_and_reports_a_block_as_declined() -> None:
         GeminiProvider(blocked).summarise(AiConfig("gemini", "g-1", "gk-1234567"), SYSTEM, PROMPT)
 
 
+def test_gemini_bad_key_is_reported_as_a_refused_key() -> None:
+    _, t = _capture(
+        {"error": {"code": 400, "status": "INVALID_ARGUMENT", "details": [{"reason": "API_KEY_INVALID"}]}}, 400
+    )
+    with pytest.raises(ProviderError, match="key was refused"):
+        GeminiProvider(t).summarise(AiConfig("gemini", "g-1", "gk-1234567"), SYSTEM, PROMPT)
+
+
 def test_openai_compatible_server_needs_no_key() -> None:
     seen, t = _capture(CHAT_REPLY)
     cfg = AiConfig("openai_compatible", "llama3.1", "", "http://ollama:11434/v1")
