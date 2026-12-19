@@ -1,0 +1,16 @@
+# Keep LF everywhere: shell scripts, SQL and configs are mounted into Linux containers,
+# and a CRLF line ending breaks them (for example "/bin/sh^M: bad interpreter").
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.webp binary
+*.woff binary
+*.woff2 binary
+*.xlsx binary
+*.pdf binary
+*.zip binary
+*.gz binary
