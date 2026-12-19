@@ -205,11 +205,24 @@ def export_csv(
         {"format": "csv", "vs": vs, "rank_by": rank_by, "as_of": board["as_of"], "rows": len(board["rows"])},
         client_ip(request),
     )
+    # Leadership's own export carries its calls; compliance never sees them.
+    latest: dict[str, ManagerAssessment] = {}
+    if principal.has("reviewer"):
+        for a in s.scalars(
+            select(ManagerAssessment)
+            .join(Portfolio, Portfolio.id == ManagerAssessment.portfolio_id)
+            .where(Portfolio.cohort_id == cohort_id)
+            .order_by(ManagerAssessment.created_at, ManagerAssessment.id)
+        ):
+            latest[str(a.portfolio_id)] = a
+    extra = ["leadership_call", "leadership_reason"] if principal.has("reviewer") else []
     buf = io.StringIO()
     w = csv.writer(buf)
-    w.writerow(EXPORT_COLUMNS)
+    w.writerow(EXPORT_COLUMNS + extra)
     for r in board["rows"]:
-        w.writerow([_cell(r.get(k)) for k in EXPORT_COLUMNS])
+        c = latest.get(str(r["portfolio_id"]))
+        tail = [_cell(c.call), _cell(c.reason)] if c else ["", ""]
+        w.writerow([_cell(r.get(k)) for k in EXPORT_COLUMNS] + (tail if extra else []))
     name = f"leaderboard-{board['as_of']}-vs-{vs}.csv"
     return StreamingResponse(
         iter([buf.getvalue()]),

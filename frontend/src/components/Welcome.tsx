@@ -46,7 +46,7 @@ export function Welcome({ kind }: { kind: WelcomeKind }) {
       lead: "Every manager here runs a paper copy of the real fund. This page tells you who would have done better, and whether the lead is large enough to trust yet.",
       steps: [
         ["Read the headline", "It names the leader and says whether anyone is clearly ahead.", `/review/${cid}`],
-        ["Open the leaderboard", "Select a manager to see where their difference came from.", `/review/${cid}/leaderboard`],
+        ["Open the leaderboard", "Select a manager to see where their difference came from, and record your call: hire, shortlist, watch or not now.", `/review/${cid}/leaderboard`],
         ["Take it to the board", "The board report is a one-page summary you can print.", `/report/${cid}`],
       ],
     },

@@ -50,7 +50,7 @@ export function GuidePage() {
 
         <h2>Who sees what</h2>
         <p>
-          <b>Managers</b> see only their own portfolio and the real fund. <b>Leadership</b> sees every manager by name, the leaderboard and the board report.
+          <b>Managers</b> see only their own portfolio and the real fund. <b>Leadership</b> sees every manager by name, the leaderboard and the board report, and records a call on each manager that only leadership sees.
           <b> Compliance</b> decides on overrides and breaches and can read every journal. <b>Operations</b> watches the daily run. The <b>programme office</b> manages
           people and programmes but never sees results. Every sign-in, order, decision and change is written to a tamper-evident <Link to="/audit">audit trail</Link>.
         </p>

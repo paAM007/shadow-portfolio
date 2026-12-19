@@ -49,6 +49,12 @@ def test_leadership_records_calls_and_only_leadership_sees_them(
     hist = client.get(url, headers=cio).json()["calls"][pid]
     assert [h["call"] for h in hist[:2]] == ["shortlist", "watch"]  # newest first; the earlier one stays
 
+    # Leadership's CSV export carries the call; compliance's export does not.
+    lines = client.get(f"/api/v1/cohorts/{cid}/export.csv", headers=cio).text.splitlines()
+    assert lines[0].endswith("leadership_call,leadership_reason") and any(",shortlist,Lead held" in x for x in lines)
+    comp = client.get(f"/api/v1/cohorts/{cid}/export.csv", headers=login(client, "demo:compliance")).text
+    assert "leadership_call" not in comp and "Lead held" not in comp
+
     # Nobody else sees or records hiring calls, the manager least of all.
     for who in ("demo:p-04", "demo:compliance", "demo:admin", "demo:operator"):
         h = login(client, who)
