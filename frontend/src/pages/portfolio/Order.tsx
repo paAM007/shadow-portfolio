@@ -19,9 +19,9 @@ const COST_LABEL: Record<string, string> = {
   fx: "Currency conversion",
 };
 const PURPOSE: { value: string; label: string; hint: string }[] = [
-  { value: "hedge", label: "Hedge", hint: "Reduces market exposure. Short futures or long puts against holdings." },
-  { value: "covered_call", label: "Covered call", hint: "Sell calls against shares you hold. Up to 15% of equity and 30% of a stock's shares." },
-  { value: "exposure", label: "Exposure", hint: "Adds market exposure. Counts towards the 100% gross exposure limit." },
+  { value: "hedge", label: "Hedge", hint: "Cuts market exposure" },
+  { value: "covered_call", label: "Covered call", hint: "Calls on shares held, up to 15% of equity" },
+  { value: "exposure", label: "Exposure", hint: "Adds exposure, counts to 100% gross" },
 ];
 
 function useDebounced<T>(value: T, ms: number): T {
@@ -86,7 +86,7 @@ function InstrumentPicker({ value, onChange }: { value: Instrument | null; onCha
         aria-autocomplete="list"
         aria-activedescendant={open && list[active] ? `${id}-o${active}` : undefined}
         autoComplete="off"
-        placeholder="Search by name, symbol or ISIN: stock, bond, T-bill, REIT, future"
+        placeholder="Search name, symbol or ISIN"
         value={text}
         onChange={(e) => {
           setText(e.target.value);
@@ -103,7 +103,7 @@ function InstrumentPicker({ value, onChange }: { value: Instrument | null; onCha
         }}
       />
       {open && q.length >= 2 && (
-        <ul id={`${id}-list`} role="listbox" className="panel" style={{ position: "absolute", zIndex: 20, left: 0, right: 0, top: "100%", marginTop: 4, padding: 4, listStyle: "none", maxHeight: 340, overflowY: "auto", boxShadow: "0 8px 24px rgba(15,23,41,.14)" }}>
+        <ul id={`${id}-list`} role="listbox" className="panel" style={{ position: "absolute", zIndex: 20, left: 0, right: 0, top: "100%", marginTop: 4, padding: 4, listStyle: "none", maxHeight: 340, overflowY: "auto", boxShadow: "var(--shadow)" }}>
           {res.isLoading && <li className="small muted" style={{ padding: 10 }}>Searching</li>}
           {!res.isLoading && list.length === 0 && <li className="small muted" style={{ padding: 10 }}>No instrument matches “{q}”.</li>}
           {list.map((i, n) => (
@@ -114,7 +114,7 @@ function InstrumentPicker({ value, onChange }: { value: Instrument | null; onCha
               aria-selected={n === active}
               onMouseDown={(e) => { e.preventDefault(); pick(i); }}
               onMouseEnter={() => setActive(n)}
-              style={{ padding: "8px 10px", borderRadius: 6, cursor: "pointer", background: n === active ? "#eef5fd" : undefined, display: "flex", justifyContent: "space-between", gap: 12 }}
+              style={{ padding: "8px 10px", borderRadius: 6, cursor: "pointer", background: n === active ? "var(--sel)" : undefined, display: "flex", justifyContent: "space-between", gap: 12 }}
             >
               <span style={{ minWidth: 0 }}>
                 <span style={{ fontWeight: 500 }}>{i.name}</span>
@@ -139,14 +139,14 @@ function InstrumentPicker({ value, onChange }: { value: Instrument | null; onCha
 
 function CheckRow({ c }: { c: CheckLine }) {
   const fmt = (v: string) => pct(v, 2);
-  const tag = c.blocks ? <span className="tag tag-bad">Blocks the order</span> : c.needs_override ? <span className="tag tag-warn">Needs a reason</span> : null;
+  const tag = c.blocks ? <span className="tag tag-bad">Blocks</span> : c.needs_override ? <span className="tag tag-warn">Needs reason</span> : null;
   return (
     <div className="row" style={{ gridTemplateColumns: "22px minmax(0,1fr) auto" }}>
       <StatusDot status={c.after.status} />
       <div style={{ minWidth: 0 }}>
         <div style={{ fontWeight: 500 }}>{c.name} {tag}</div>
         <div className="small muted">
-          {c.source.toLowerCase() === "house" ? "House" : "SEBI"} limit, {c.direction === "max" ? "at most" : "at least"} {fmt(c.limit)}{c.severity === "soft" ? ", can be overridden with a reason" : ""}
+          {c.source.toLowerCase() === "house" ? "House" : "SEBI"} · {c.direction === "max" ? "max" : "min"} {fmt(c.limit)}{c.severity === "soft" ? " · soft" : ""}
           {c.after.subject ? ` · ${c.after.subject}` : ""}
         </div>
       </div>
@@ -166,8 +166,8 @@ function PreviewPanel({ p, loading, error, hasInput }: { p: PreviewOut | null; l
   const flagged = shown.filter((c) => c.blocks || c.needs_override || c.after.status !== "ok");
   const [all, setAll] = useState(false);
   return (
-    <Panel title="Pre-trade check" sub={p ? `Fills at the close of ${date(p.trade_date)}, at most 20% of the day's volume` : "Runs as you type, against every SEBI and house limit"} right={loading ? <span className="small muted">Checking</span> : null}>
-      {!hasInput && <div className="empty">Pick an instrument and a size to see costs, market impact and limit checks.</div>}
+    <Panel title="Pre-trade check" sub={p ? `Fills at close ${date(p.trade_date)}` : "Live, against every SEBI and house limit"} info="Orders fill at the next close, up to 20% of that day's volume." right={loading ? <span className="small muted">Checking…</span> : null}>
+      {!hasInput && <div className="empty">Pick an instrument and size.</div>}
       {hasInput && err && !check && (
         <div className="note note-bad" role="alert" style={{ marginTop: 12 }}>
           {err.problems.length ? <ul style={{ margin: 0, paddingLeft: 18 }}>{err.problems.map((x) => <li key={x}>{x}</li>)}</ul> : err.message}
@@ -182,12 +182,12 @@ function PreviewPanel({ p, loading, error, hasInput }: { p: PreviewOut | null; l
             </div>
           )}
           <div style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", gap: 14, marginTop: 14 }}>
-            <div><div className="kpi-label">Estimated value</div><div className="kpi-value n" style={{ fontSize: 20 }}>{rupees(check.estimated_value)}</div><div className="small muted n">{plain(check.estimated_quantity, 0)} at ₹{plain(check.estimated_price, 2)}</div></div>
-            <div><div className="kpi-label">Costs and impact</div><div className="kpi-value n" style={{ fontSize: 20 }}>{rupees(check.estimated_costs.total)}</div><div className="small muted n">plus about {plain(check.estimated_impact_bps, 1)} bps market impact</div></div>
+            <div><div className="kpi-label">Value</div><div className="kpi-value n" style={{ fontSize: 20 }}>{rupees(check.estimated_value)}</div><div className="small muted n">{plain(check.estimated_quantity, 0)} at ₹{plain(check.estimated_price, 2)}</div></div>
+            <div><div className="kpi-label">Costs</div><div className="kpi-value n" style={{ fontSize: 20 }}>{rupees(check.estimated_costs.total)}</div><div className="small muted n">+ ~{plain(check.estimated_impact_bps, 1)} bps impact</div></div>
           </div>
           {num(check.days_of_volume) > 1 && (
             <div className="note note-warn" style={{ marginTop: 12 }}>
-              This is {plain(check.days_of_volume, 1)} days of the 20% volume cap. It will fill over several sessions while the order stays valid.
+              {plain(check.days_of_volume, 1)}× the daily volume cap: fills over several sessions.
             </div>
           )}
           {costs.length > 0 && (
@@ -198,19 +198,19 @@ function PreviewPanel({ p, loading, error, hasInput }: { p: PreviewOut | null; l
               </table>
             </details>
           )}
-          <h3 style={{ fontSize: 13, margin: "16px 0 4px" }}>What changes</h3>
+          <h3 style={{ margin: "18px 0 4px" }}>Impact</h3>
           {check.impact.map((i) => (
             <div key={i.label} className="row" style={{ gridTemplateColumns: "minmax(0,1fr) auto" }}>
               <span>{i.label}</span>
               <span className="n"><span className="muted">{pct(i.before, 2)} → </span><b>{pct(i.after, 2)}</b></span>
             </div>
           ))}
-          <h3 style={{ fontSize: 13, margin: "16px 0 4px", display: "flex", justifyContent: "space-between" }}>
-            <span>Limits{flagged.length ? `, ${flagged.length} to look at` : ", all clear"}</span>
-            {shown.length > flagged.length && <button type="button" className="linkbtn" onClick={() => setAll((a) => !a)}>{all ? "Show fewer" : `Show all ${shown.length}`}</button>}
+          <h3 style={{ margin: "18px 0 4px", display: "flex", justifyContent: "space-between" }}>
+            <span>Limits{flagged.length ? ` · ${flagged.length} flagged` : " · all clear"}</span>
+            {shown.length > flagged.length && <button type="button" className="linkbtn" onClick={() => setAll((a) => !a)}>{all ? "Fewer" : `All ${shown.length}`}</button>}
           </h3>
           {(all ? shown : flagged).map((c) => <CheckRow key={`${c.id}-${c.after.subject}`} c={c} />)}
-          {!all && flagged.length === 0 && <div className="small muted">No limit moves close to its threshold with this order.</div>}
+          {!all && flagged.length === 0 && <div className="small muted">No limit near its threshold.</div>}
         </div>
       )}
     </Panel>
@@ -226,7 +226,7 @@ function OpenOrders({ pid }: { pid: string }) {
   });
   const rows: OrderRow[] = (q.data ?? []).slice(0, 12);
   return (
-    <Panel flush title="Recent orders" sub="Orders fill at the next close. Open orders can be cancelled before the cycle runs.">
+    <Panel flush title="Recent orders" info="Orders fill at the next close. Open orders can be cancelled before the daily run.">
       {q.error && <div style={{ padding: 16 }}><ErrorBox error={q.error} /></div>}
       {cancel.error && <div style={{ padding: "0 16px" }}><ErrorBox error={cancel.error} /></div>}
       {rows.length === 0 && !q.isLoading ? (
@@ -248,7 +248,7 @@ function OpenOrders({ pid }: { pid: string }) {
                     <td className="l" title={o.reason || undefined}>
                       {live ? (
                         <span style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
-                          <span className="tag tag-neutral">{o.status === "open" ? "Open" : `Part filled, day ${o.sessions_tried} of ${o.valid_sessions}`}</span>
+                          <span className="tag tag-neutral">{o.status === "open" ? "Open" : `Part filled ${o.sessions_tried}/${o.valid_sessions}`}</span>
                           <button type="button" className="linkbtn" disabled={cancel.isPending} onClick={() => cancel.mutate(o.id)}>Cancel</button>
                         </span>
                       ) : (
@@ -325,13 +325,13 @@ export function OrderTab({ pid, o }: { pid: string; o: Overview }) {
   const held = inst ? holdings.data?.rows.find((r) => r.id === inst.id) : undefined;
   const journalOk = thesis.trim().length >= MIN_THESIS && exit.trim().length >= MIN_EXIT && (!needsOverride || override.trim().length >= MIN_THESIS);
   const canPlace = !!req && fresh && !!preview.data && !blocked && journalOk && !place.isPending;
-  const why = !req ? "Choose an instrument and a size." : !fresh || preview.isFetching ? "Waiting for the pre-trade check." : blocked || preview.error ? "The pre-trade check stops this order." : !journalOk ? "Complete the decision journal." : "";
+  const why = !req ? "Pick an instrument and size" : !fresh || preview.isFetching ? "Checking…" : blocked || preview.error ? "Blocked by the pre-trade check" : !journalOk ? "Complete the journal" : "";
 
   return (
     <div className="grid">
       {done && (
         <div className="s12 note note-good" role="status" style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "center" }}>
-          <span>Order placed for the close of {date(done.trade_date)}. Its journal entry is sealed as <span style={{ fontFamily: "ui-monospace,monospace" }}>{done.journal_hash.slice(0, 12)}…</span></span>
+          <span>Order placed for close {date(done.trade_date)} · journal sealed <span className="mono">{done.journal_hash.slice(0, 12)}…</span></span>
           <button type="button" className="linkbtn" onClick={() => setDone(null)}>Dismiss</button>
         </div>
       )}
@@ -343,19 +343,19 @@ export function OrderTab({ pid, o }: { pid: string; o: Overview }) {
           if (canPlace) place.mutate();
         }}
       >
-        <Panel title="Order" sub={`Paper order against ${o.portfolio.scheme.name} rules. Net assets ${rupees(o.net_assets)}.`}>
+        <Panel title="New order" sub={`${o.portfolio.scheme.name} rules · AUM ${rupees(o.net_assets)}`}>
           <div style={{ display: "grid", gap: 14, marginTop: 14 }}>
             <div>
               <div className="label">Instrument</div>
               <InstrumentPicker value={inst} onChange={(i) => { setInst(i); setPurpose(""); setDone(null); }} />
-              {held && <div className="hint n">You hold {plain(held.quantity, 0)} units, {pct(held.weight, 2)} of net assets{held.fund_weight != null ? `; the real fund holds ${pct(held.fund_weight, 2)}` : ""}.</div>}
-              {inst && !held && <div className="hint">You do not hold this yet.</div>}
+              {held && <div className="hint n">Held {plain(held.quantity, 0)} · {pct(held.weight, 2)} NAV{held.fund_weight != null ? ` · fund ${pct(held.fund_weight, 2)}` : ""}</div>}
+              {inst && !held && <div className="hint">Not held</div>}
             </div>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 16, alignItems: "flex-end" }}>
-              <div><div className="label" style={{ marginBottom: 6 }}>Side</div><Seg label="Side" value={side} onChange={setSide} options={[{ value: "buy", label: "Buy" }, { value: "sell", label: "Sell" }]} /></div>
-              <div><div className="label" style={{ marginBottom: 6 }}>Size by</div><Seg label="Size by" value={mode} onChange={(m) => { setMode(m); setSize(""); }} options={[{ value: "amount", label: "Amount" }, { value: "quantity", label: isDeriv ? "Contracts (units)" : "Quantity" }]} /></div>
+              <div><div className="label" style={{ marginBottom: 6 }}>Side</div><Seg label="Side" className={side} value={side} onChange={setSide} options={[{ value: "buy", label: "Buy" }, { value: "sell", label: "Sell" }]} /></div>
+              <div><div className="label" style={{ marginBottom: 6 }}>Size by</div><Seg label="Size by" value={mode} onChange={(m) => { setMode(m); setSize(""); }} options={[{ value: "amount", label: "Amount" }, { value: "quantity", label: isDeriv ? "Contracts" : "Quantity" }]} /></div>
               <label className="label" style={{ flex: "1 1 160px" }}>
-                {mode === "amount" ? "Amount, ₹ crore" : `Quantity${inst && inst.lot_size > 1 ? `, lot of ${inst.lot_size}` : ""}`}
+                {mode === "amount" ? "Amount, ₹ Cr" : `Quantity${inst && inst.lot_size > 1 ? ` (lot ${inst.lot_size})` : ""}`}
                 <input className="field n" inputMode="decimal" value={size} onChange={(e) => setSize(e.target.value)} placeholder={mode === "amount" ? "e.g. 25" : "e.g. 1000"} aria-describedby="size-hint" />
               </label>
               <label className="label" style={{ width: 150 }}>
@@ -366,14 +366,14 @@ export function OrderTab({ pid, o }: { pid: string; o: Overview }) {
               </label>
             </div>
             <div id="size-hint" className="hint n">
-              {mode === "amount" && sizeOk ? `${rupees(amountRupees)}, ${pct(amountRupees / num(o.net_assets), 2)} of net assets.` : "Unfilled size carries to the next session until the order expires."}
+              {mode === "amount" && sizeOk ? `${rupees(amountRupees)} · ${pct(amountRupees / num(o.net_assets), 2)} of NAV` : "Unfilled size carries over until the order expires."}
             </div>
             {isDeriv && (
               <fieldset style={{ border: 0, padding: 0, margin: 0 }}>
-                <legend className="label">Purpose of this derivative</legend>
+                <legend className="label">Purpose</legend>
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(3,minmax(0,1fr))", gap: 8, marginTop: 6 }}>
                   {PURPOSE.map((p) => (
-                    <label key={p.value} className="person" style={{ alignItems: "flex-start", minHeight: 0, borderColor: purpose === p.value ? "var(--focus)" : undefined, background: purpose === p.value ? "#f2f7fd" : undefined }}>
+                    <label key={p.value} className="person" style={{ alignItems: "flex-start", minHeight: 0, borderColor: purpose === p.value ? "var(--focus)" : undefined, background: purpose === p.value ? "var(--sel)" : undefined }}>
                       <input type="radio" name="purpose" value={p.value} checked={purpose === p.value} onChange={() => setPurpose(p.value)} style={{ marginTop: 3 }} />
                       <span><b>{p.label}</b><div className="small muted">{p.hint}</div></span>
                     </label>
@@ -384,11 +384,11 @@ export function OrderTab({ pid, o }: { pid: string; o: Overview }) {
           </div>
         </Panel>
 
-        <Panel title="Decision journal" sub="Required for every order and sealed when you place it. Leadership reads this alongside the outcome.">
+        <Panel title="Decision journal" info="Required for every order and sealed when you place it. Leadership reads it alongside the outcome.">
           <div style={{ display: "grid", gap: 14, marginTop: 14 }}>
             <label className="label">
-              Why this, and why now?<span className="count n">{thesis.trim().length} / {MIN_THESIS} minimum</span>
-              <textarea className="field" rows={4} maxLength={4000} value={thesis} onChange={(e) => setThesis(e.target.value)} placeholder="The thesis, what the market is missing, and why the timing is right." />
+              Thesis: why this, why now?<span className="count n">{thesis.trim().length}/{MIN_THESIS}</span>
+              <textarea className="field" rows={4} maxLength={4000} value={thesis} onChange={(e) => setThesis(e.target.value)} placeholder="What the market is missing, and why now." />
             </label>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 16 }}>
               <div>
@@ -396,21 +396,21 @@ export function OrderTab({ pid, o }: { pid: string; o: Overview }) {
                 <Seg label="Conviction" value={String(conviction)} onChange={(v) => setConviction(Number(v))} options={["1", "2", "3", "4", "5"].map((v) => ({ value: v, label: v }))} />
               </div>
               <label className="label" style={{ flex: "1 1 200px" }}>
-                Expected holding period
+                Horizon
                 <select className="field" value={horizon} onChange={(e) => setHorizon(e.target.value)}>
                   {Object.entries(HORIZON_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
                 </select>
               </label>
             </div>
             <label className="label">
-              What would prove you wrong?<span className="count n">{exit.trim().length} / {MIN_EXIT} minimum</span>
-              <input className="field" maxLength={2000} value={exit} onChange={(e) => setExit(e.target.value)} placeholder="The signal that would make you exit." />
+              Exit trigger: what proves you wrong?<span className="count n">{exit.trim().length}/{MIN_EXIT}</span>
+              <input className="field" maxLength={2000} value={exit} onChange={(e) => setExit(e.target.value)} placeholder="The signal that makes you exit." />
             </label>
             {needsOverride && (
               <label className="label">
-                <span className="tag tag-warn" style={{ marginRight: 6 }}>House limit</span>Reason for overriding the house limit<span className="count n">{override.trim().length} / {MIN_THESIS} minimum</span>
-                <textarea className="field" rows={3} maxLength={2000} value={override} onChange={(e) => setOverride(e.target.value)} placeholder="Why the breach is justified and how long it will last." />
-                <div className="hint">Soft limits can be exceeded with a reason. Compliance sees every override.</div>
+                <span className="tag tag-warn" style={{ marginRight: 6 }}>Override</span>Why breach the house limit?<span className="count n">{override.trim().length}/{MIN_THESIS}</span>
+                <textarea className="field" rows={3} maxLength={2000} value={override} onChange={(e) => setOverride(e.target.value)} placeholder="Why it is justified, and for how long." />
+                <div className="hint">Compliance reviews every override.</div>
               </label>
             )}
           </div>

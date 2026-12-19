@@ -53,7 +53,7 @@ test("lists what awaits a decision and needs a decision plus a real reason befor
   post.mockResolvedValue({ id: 9 });
   show();
   expect(screen.getByText("Buy Betwa Bank")).toBeInTheDocument();
-  expect(screen.getByText("Waiting 7 days, late")).toBeInTheDocument();
+  expect(screen.getByText("7d waiting · late")).toBeInTheDocument();
   expect(screen.queryByText("Sector cap (house limit)")).not.toBeInTheDocument(); // already decided
   fireEvent.click(screen.getByRole("button", { name: "Review" }));
   const record = screen.getByRole("button", { name: "Record decision" });
@@ -75,7 +75,7 @@ test("follow-up shows escalations, overdue breaches and late reviews; leadership
   expect(screen.getByText(/only the compliance team can record them/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Needs follow-up" }));
   expect(screen.getByText("Sector cap (house limit)")).toBeInTheDocument();
-  expect(screen.getByText("Past its cure date")).toBeInTheDocument();
+  expect(screen.getByText("Past cure date")).toBeInTheDocument();
   expect(screen.getByText("Buy Betwa Bank")).toBeInTheDocument(); // late reviews need follow-up too
   fireEvent.click(screen.getAllByRole("button", { name: "Details" })[1]!);
   expect(screen.queryByRole("button", { name: "Record decision" })).not.toBeInTheDocument();

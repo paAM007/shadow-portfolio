@@ -1,11 +1,11 @@
 import { useOps } from "../api/hooks";
-import { ErrorBox, Loading, Panel } from "../components/ui";
+import { ErrorBox, Loading, Panel, Meta } from "../components/ui";
 import { date, dateTime, plain } from "../lib/format";
 
 const LEVEL = {
-  ok: { cls: "note-good", text: "Everything is up to date." },
-  warning: { cls: "note-warn", text: "Something needs attention." },
-  error: { cls: "note-bad", text: "The daily run needs action." },
+  ok: { cls: "note-good", text: "All systems up to date" },
+  warning: { cls: "note-warn", text: "Needs attention" },
+  error: { cls: "note-bad", text: "Daily run failed" },
 } as const;
 
 const KIND: Record<string, string> = { "load-market": "Market data load", "run-days": "Daily close" };
@@ -35,9 +35,7 @@ export function OpsPage() {
       <section className="head">
         <div className="head-in" style={{ paddingBottom: 18 }}>
           <h1>Operations</h1>
-          <div className="muted" style={{ marginTop: 4, fontSize: 13 }}>
-            The daily batch loads prices and NAVs, then closes the day for every programme at {o.daily_at} IST. Checked {dateTime(o.checked_at)}; data should be in through {date(o.expected_through)}.
-          </div>
+          <Meta items={[`Daily batch ${o.daily_at} IST`, `Expected through ${date(o.expected_through)}`, `Checked ${dateTime(o.checked_at)}`]} />
         </div>
       </section>
       <main className="page">
@@ -48,9 +46,9 @@ export function OpsPage() {
               {o.problems.length > 0 && <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>{o.problems.map((p, i) => <li key={i}>{p.text}</li>)}</ul>}
             </div>
           </div>
-          <Panel flush className="s6" title="Programmes" sub="Days closed against the trading calendar">
+          <Panel flush className="s6" title="Programmes">
             <table className="t">
-              <thead><tr><th scope="col">Programme</th><th scope="col">Status</th><th scope="col">Last day closed</th><th scope="col">Behind</th></tr></thead>
+              <thead><tr><th scope="col">Programme</th><th scope="col">Status</th><th scope="col">Last close</th><th scope="col">Behind</th></tr></thead>
               <tbody>
                 {o.cohorts.length === 0 ? <tr><td colSpan={4} className="empty">No programmes.</td></tr> : o.cohorts.map((c) => (
                   <tr key={c.id}>
@@ -63,7 +61,7 @@ export function OpsPage() {
               </tbody>
             </table>
           </Panel>
-          <Panel flush className="s6" title="Data feeds" sub="The latest date loaded for each source">
+          <Panel flush className="s6" title="Data feeds" sub="Latest date loaded">
             <table className="t">
               <thead><tr><th scope="col">Source</th><th scope="col">Latest</th></tr></thead>
               <tbody>
@@ -80,7 +78,7 @@ export function OpsPage() {
               </tbody>
             </table>
           </Panel>
-          <Panel flush className="s12" title="Recent runs" sub="Newest first">
+          <Panel flush className="s12" title="Recent runs">
             {o.runs.length === 0 ? <div className="empty">No runs recorded yet.</div> : (
               <div className="scroll-x">
                 <table className="t" style={{ minWidth: 820 }}>

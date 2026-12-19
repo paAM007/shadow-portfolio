@@ -4,7 +4,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { del, patch, post } from "../api/client";
 import { useAdminCohort, useAdminCohorts, useAdminUsers, useMe, useSchemes } from "../api/hooks";
 import type { AdminCohort, AdminUser, Role } from "../api/types";
-import { ErrorBox, Loading, Panel, Seg } from "../components/ui";
+import { ErrorBox, Loading, Panel, Seg, Meta } from "../components/ui";
 import { date, dateTime } from "../lib/format";
 
 const ROLES: { value: Role; label: string; hint: string }[] = [
@@ -106,7 +106,7 @@ function People() {
   const needle = q.trim().toLowerCase();
   const list = users.data.filter((u) => !needle || `${u.name} ${u.email ?? ""} ${u.subject}`.toLowerCase().includes(needle));
   return (
-    <Panel flush title="People" sub={`${users.data.length} people. Every change is recorded in the audit trail.`}
+    <Panel flush title="People" sub={`${users.data.length} people`} info="Every change is recorded in the audit trail."
       right={<div style={{ display: "flex", gap: 8 }}><input className="field" style={{ marginTop: 0, width: 220 }} placeholder="Search people" aria-label="Search people" value={q} onChange={(e) => setQ(e.target.value)} /><button type="button" className="btn btn-primary" onClick={() => setAdding(true)} disabled={adding}>Add person</button></div>}>
       {adding && <div style={{ padding: "0 16px 16px" }}><AddPerson onDone={() => setAdding(false)} /></div>}
       <div className="scroll-x">
@@ -187,7 +187,7 @@ function ProgrammeDetail({ id }: { id: string }) {
   const final = c.status === "closed";
   return (
     <div className="grid">
-      <Panel className="s5" title="Settings" sub={`${date(c.start_date)} to ${date(c.end_date)} · starts from ${c.start_mode === "copy" ? "a copy of the real fund" : "cash"}`}
+      <Panel className="s5" title="Settings" sub={`${date(c.start_date)} to ${date(c.end_date)} · starts as ${c.start_mode === "copy" ? "fund copy" : "cash"}`}
         right={<span className={`tag ${c.status === "active" ? "tag-good" : c.status === "draft" ? "tag-warn" : "tag-neutral"}`}>{c.status === "draft" ? "Draft" : c.status === "active" ? "Running" : "Closed"}</span>}>
         <div style={{ display: "grid", gap: 12, marginTop: 12 }}>
           <Field label="Fund managers see the real fund's" hint="Changes apply from the next page load and are recorded in the audit trail">
@@ -222,7 +222,7 @@ function ProgrammeDetail({ id }: { id: string }) {
           )}
         </div>
       </Panel>
-      <Panel flush className="s7" title="Fund managers" sub={`${c.portfolios.length} in this programme. Admins see who is in a programme, never their results.`}>
+      <Panel flush className="s7" title="Fund managers" sub={`${c.portfolios.length} in this programme`} info="Administrators see who is in a programme, never their results.">
         <div className="scroll-x">
           <table className="t">
             <thead><tr><th scope="col">Code</th><th scope="col" className="l">Person</th><th scope="col" className="l">Portfolio name</th><th scope="col" className="l">Last seen</th></tr></thead>
@@ -300,7 +300,7 @@ export function AdminPage() {
           <div className="head-row">
             <div>
               <h1>Administration</h1>
-              <div className="muted" style={{ marginTop: 4, fontSize: 13 }}>Set up people, roles and programmes. Programme admins never see portfolios or results.</div>
+              <Meta items={["People", "Roles", "Programmes", "No access to results"]} />
             </div>
             <Seg<string> label="Section" value={section === "programmes" ? "programmes" : "people"} onChange={(v) => nav(`/admin/${v}`)}
               options={[{ value: "people", label: "People and roles" }, { value: "programmes", label: "Programmes" }]} />

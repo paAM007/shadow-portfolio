@@ -5,11 +5,11 @@ import { useAttribution, useCohortBreaches, useCohortSeries, useCompliance, useD
 import type { Attribution, CohortSeries, LeaderRow, RankBy, Verdict } from "../api/types";
 import { AXIS, EChart, TOOLTIP } from "../components/EChart";
 import { type Col, SortTable } from "../components/SortTable";
-import { DivergingBar, ErrorBox, Kpi, Loading, Panel, Seg, Skeleton } from "../components/ui";
+import { DivergingBar, ErrorBox, Info, Kpi, Loading, Meta, Panel, Seg, Skeleton } from "../components/ui";
 import { BUCKET_LABEL, crore, date, pct, plain, pp, ratio, tone } from "../lib/format";
 import { ReviewTag } from "./Compliance";
+import { C } from "../lib/theme";
 
-const YOU = "#257DE0", FUND = "#E76624", BENCH = "#7D879B", OTHER = "#B9C2D0";
 const VIS: Record<string, string> = { live: "live", monthly: "to the last month end", end: "at the end of the programme" };
 
 export const RANK_LABEL: Record<RankBy, string> = {
@@ -18,10 +18,11 @@ export const RANK_LABEL: Record<RankBy, string> = {
   information_ratio: "Information ratio",
   sharpe: "Sharpe ratio",
 };
+const RANK_SHORT: Record<RankBy, string> = { return: "Return", excess: "Excess", information_ratio: "Info ratio", sharpe: "Sharpe" };
 export const VERDICT: Record<Verdict, { label: string; cls: string; hint: string }> = {
   ahead: { label: "Clearly ahead", cls: "tag-good", hint: "Ahead with 90% confidence: the whole range is above zero" },
   behind: { label: "Clearly behind", cls: "tag-bad", hint: "Behind with 90% confidence: the whole range is below zero" },
-  inconclusive: { label: "Too close to call", cls: "tag-neutral", hint: "The 90% range spans zero: skill cannot be told from luck yet" },
+  inconclusive: { label: "Too close", cls: "tag-neutral", hint: "The 90% range spans zero: skill cannot be told from luck yet" },
   too_early: { label: "Too early", cls: "tag-neutral", hint: "Not enough history for a confidence range" },
 };
 export function VerdictTag({ v }: { v: Verdict | null | undefined }) {
@@ -40,14 +41,14 @@ function Scatter({ rows, focus, onFocus }: { rows: LeaderRow[]; focus: string | 
       r,
       symbolSize: r.kind === "real_fund" ? 16 : r.portfolio_id === focus ? 16 : 11,
       itemStyle: {
-        color: r.kind === "real_fund" ? FUND : r.portfolio_id === focus ? YOU : "#7FA9DD",
-        borderColor: "#fff",
+        color: r.kind === "real_fund" ? C.fund : r.portfolio_id === focus ? C.you : C.otherHi,
+        borderColor: C.panel,
         borderWidth: 1.5,
       },
-      label: { show: r.kind === "real_fund" || r.portfolio_id === focus, formatter: r.kind === "real_fund" ? "Real fund" : r.code, position: "right", color: "#0F1729", fontWeight: 600, fontSize: 12 },
+      label: { show: r.kind === "real_fund" || r.portfolio_id === focus, formatter: r.kind === "real_fund" ? "Real fund" : r.code, position: "right", color: C.ink, fontWeight: 600, fontSize: 12 },
     }));
     return {
-      grid: { left: 52, right: 24, top: 16, bottom: 44 },
+      grid: { left: 48, right: 20, top: 12, bottom: 40 },
       tooltip: {
         ...TOOLTIP,
         trigger: "item",
@@ -56,15 +57,15 @@ function Scatter({ rows, focus, onFocus }: { rows: LeaderRow[]; focus: string | 
           return `<div style="font-weight:600;margin-bottom:4px">${r.kind === "real_fund" ? "Real fund" : r.code}</div>Return ${pct(r.annualised_return, 1, true)} a year<br/>Volatility ${pct(r.volatility, 1)}<br/>Sharpe ${ratio(r.sharpe)}${r.kind === "shadow" ? `<br/>Information ratio ${ratio(r.information_ratio)}` : ""}`;
         },
       },
-      xAxis: { type: "value", name: "Volatility, annualised", nameLocation: "middle", nameGap: 28, nameTextStyle: { color: "#5A6478", fontSize: 12 }, scale: true, ...AXIS, axisLabel: { ...AXIS.axisLabel, formatter: (v: number) => `${v}%` } },
-      yAxis: { type: "value", name: "Return, annualised", nameLocation: "middle", nameGap: 40, nameTextStyle: { color: "#5A6478", fontSize: 12 }, scale: true, ...AXIS, axisLabel: { ...AXIS.axisLabel, formatter: (v: number) => `${v}%` } },
+      xAxis: { type: "value", name: "Volatility, annualised", nameLocation: "middle", nameGap: 28, nameTextStyle: { color: C.muted, fontSize: 11 }, scale: true, ...AXIS, axisLabel: { ...AXIS.axisLabel, formatter: (v: number) => `${v}%` } },
+      yAxis: { type: "value", name: "Return, annualised", nameLocation: "middle", nameGap: 40, nameTextStyle: { color: C.muted, fontSize: 11 }, scale: true, ...AXIS, axisLabel: { ...AXIS.axisLabel, formatter: (v: number) => `${v}%` } },
       series: [{ type: "scatter", data: pts, cursor: "pointer", emphasis: { scale: 1.3 } }],
     };
   }, [rows, focus]);
   return (
     <EChart
       option={option}
-      height={360}
+      height={300}
       label={`Risk and return of ${rows.length} portfolios. Select a point to focus on a participant.`}
       onClick={(p) => {
         const d = p.data as { id?: string; r?: LeaderRow } | undefined;
@@ -98,13 +99,13 @@ function NavChart({ s, focus }: { s: CohortSeries; focus: string | null }) {
           const pick = shown.filter((p) => p.seriesName === "Real fund" || p.seriesName === s.labels.benchmark || p.seriesName.startsWith("•"));
           const top = shown[0], bottom = shown[shown.length - 1];
           const line = (p: { seriesName: string; value: number | null; color: string }) => `<div style="display:flex;justify-content:space-between;gap:16px"><span>${p.seriesName.replace("•", "")}</span><b>${pct((p.value ?? 0) / 100, 2, true)}</b></div>`;
-          return `<div style="font-weight:600;margin-bottom:6px">${date(dates[ps[0]?.dataIndex ?? 0])}</div>${pick.map(line).join("")}${top && bottom ? `<div style="color:#5A6478;border-top:1px solid #EEF1F5;margin-top:6px;padding-top:6px">Range across the cohort ${pct((bottom.value ?? 0) / 100, 1, true)} to ${pct((top.value ?? 0) / 100, 1, true)}</div>` : ""}`;
+          return `<div style="font-weight:600;margin-bottom:6px">${date(dates[ps[0]?.dataIndex ?? 0])}</div>${pick.map(line).join("")}${top && bottom ? `<div style="color:${C.muted};border-top:1px solid ${C.line};margin-top:6px;padding-top:6px">Range across the cohort ${pct((bottom.value ?? 0) / 100, 1, true)} to ${pct((top.value ?? 0) / 100, 1, true)}</div>` : ""}`;
         },
       },
       xAxis: { type: "category", data: dates, boundaryGap: false, ...AXIS, splitLine: { show: false }, axisLabel: { ...AXIS.axisLabel, formatter: (v: string) => date(v, false), hideOverlap: true } },
       yAxis: { type: "value", scale: true, ...AXIS, axisLabel: { ...AXIS.axisLabel, formatter: (v: number) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v)}%` } },
       series: [
-        { name: s.labels.benchmark, type: "line", data: rebase(s.benchmark.dates, s.benchmark.level), symbol: "none", lineStyle: { color: BENCH, width: 1.6, type: [4, 3] }, z: 3 },
+        { name: s.labels.benchmark, type: "line", data: rebase(s.benchmark.dates, s.benchmark.level), symbol: "none", lineStyle: { color: C.bench, width: 1.6, type: [4, 3] }, z: 3 },
         ...ordered.map((x) => {
           const fund = x.kind === "real_fund", me = x.portfolio_id === focus;
           return {
@@ -113,7 +114,7 @@ function NavChart({ s, focus }: { s: CohortSeries; focus: string | null }) {
             data: rebase(x.dates, x.nav),
             symbol: "none",
             connectNulls: true,
-            lineStyle: { color: fund ? FUND : me ? YOU : OTHER, width: fund || me ? 2.4 : 1 },
+            lineStyle: { color: fund ? C.fund : me ? C.you : C.other, width: fund || me ? 2.4 : 1 },
             z: fund || me ? 5 : 2,
           };
         }),
@@ -123,20 +124,41 @@ function NavChart({ s, focus }: { s: CohortSeries; focus: string | null }) {
   return <EChart option={option} height={300} label="Growth of every portfolio in the cohort since the start, against the real fund and the benchmark" />;
 }
 
-function AttributionPanel({ a, label }: { a: Attribution; label: string }) {
+function AttributionPanel({ a, label, part }: { a: Attribution; label: string; part: "summary" | "segments" }) {
   const segs = [...a.segments].sort((x, y) => Math.abs(y.total) - Math.abs(x.total)).slice(0, 10);
   const max = Math.max(1e-6, ...segs.map((s) => Math.max(Math.abs(s.allocation), Math.abs(s.selection))));
   const alloc = a.segments.reduce((t, s) => t + s.allocation, 0);
   const sel = a.segments.reduce((t, s) => t + s.selection, 0);
   const other = a.excess - a.explained - a.trading_costs_fees;
   const steps: [string, number][] = [
-    ["Asset and sector allocation", alloc],
-    ["Security selection", sel],
-    ["Trading costs and fees", a.trading_costs_fees],
-    ["Timing and flows within periods", other],
+    ["Allocation", alloc],
+    ["Selection", sel],
+    ["Costs and fees", a.trading_costs_fees],
+    ["Timing", other],
   ];
   const stepMax = Math.max(1e-6, ...steps.map(([, v]) => Math.abs(v)));
   const buckets = Object.entries(a.by_bucket).filter(([, v]) => Math.abs(v.allocation + v.selection) >= 5e-5);
+  if (part === "segments") {
+    return (
+      <>
+        <h3 style={{ margin: "4px 0 2px" }}>Top segments</h3>
+        <div className="row small muted" style={{ gridTemplateColumns: "minmax(0,1fr) 84px 110px 110px", borderTop: 0 }}>
+          <span>Segment · weight vs fund</span><span style={{ textAlign: "right" }}>Total</span><span style={{ textAlign: "center" }}>Allocation</span><span style={{ textAlign: "center" }}>Selection</span>
+        </div>
+        {segs.map((s) => (
+          <div key={s.segment} className="row" style={{ gridTemplateColumns: "minmax(0,1fr) 84px 110px 110px" }}>
+            <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              <span style={{ fontWeight: 500 }}>{s.segment.replace("Equity: ", "")}</span>
+              <span className="small muted n"> {pct(s.avg_weight, 1)} vs {pct(s.avg_weight_fund, 1)}</span>
+            </span>
+            <span className={`n ${tone(s.total)}`} style={{ textAlign: "right", fontWeight: 600 }}>{pp(s.total, 2)}</span>
+            <span title={`Allocation ${pp(s.allocation, 2)}`}><DivergingBar value={s.allocation} max={max} /></span>
+            <span title={`Selection ${pp(s.selection, 2)}`}><DivergingBar value={s.selection} max={max} /></span>
+          </div>
+        ))}
+      </>
+    );
+  }
   return (
     <>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(3,minmax(0,1fr))", gap: 12, margin: "14px 0 6px" }}>
@@ -144,9 +166,9 @@ function AttributionPanel({ a, label }: { a: Attribution; label: string }) {
         <div><div className="kpi-label">Real fund</div><div className="kpi-value n" style={{ fontSize: 20 }}>{pct(a.comparison_return, 2, true)}</div></div>
         <div><div className="kpi-label">Difference</div><div className={`kpi-value n ${tone(a.excess)}`} style={{ fontSize: 20 }}>{pp(a.excess, 2)}</div></div>
       </div>
-      <h3 style={{ fontSize: 13, margin: "14px 0 2px" }}>Where the difference came from</h3>
+      <h3 style={{ margin: "16px 0 2px" }}>Where it came from</h3>
       {steps.map(([k, v]) => (
-        <div key={k} className="row" style={{ gridTemplateColumns: "minmax(0,1fr) 140px 64px" }}>
+        <div key={k} className="row" style={{ gridTemplateColumns: "minmax(0,1fr) 140px 84px" }}>
           <span>{k}</span>
           <DivergingBar value={v} max={stepMax} />
           <span className={`n ${tone(v)}`} style={{ textAlign: "right", fontWeight: 600 }}>{pp(v, 2)}</span>
@@ -157,24 +179,6 @@ function AttributionPanel({ a, label }: { a: Attribution; label: string }) {
           By asset class: {buckets.map(([k, v]) => `${BUCKET_LABEL[k] ?? k} ${pp(v.allocation + v.selection, 2)}`).join(" · ")}
         </div>
       )}
-      <h3 style={{ fontSize: 13, margin: "16px 0 2px" }}>Largest contributions by segment</h3>
-      <div className="row small muted" style={{ gridTemplateColumns: "minmax(0,1fr) 76px 100px 100px", borderTop: 0 }}>
-        <span>Segment, average weight vs fund</span><span style={{ textAlign: "right" }}>Total</span><span style={{ textAlign: "center" }}>Allocation</span><span style={{ textAlign: "center" }}>Selection</span>
-      </div>
-      {segs.map((s) => (
-        <div key={s.segment} className="row" style={{ gridTemplateColumns: "minmax(0,1fr) 76px 100px 100px" }}>
-          <span style={{ minWidth: 0 }}>
-            <span style={{ fontWeight: 500 }}>{s.segment}</span>
-            <span className="small muted n"> {pct(s.avg_weight, 1)} vs {pct(s.avg_weight_fund, 1)}</span>
-          </span>
-          <span className={`n ${tone(s.total)}`} style={{ textAlign: "right", fontWeight: 600 }}>{pp(s.total, 2)}</span>
-          <span title={`Allocation ${pp(s.allocation, 2)}`}><DivergingBar value={s.allocation} max={max} /></span>
-          <span title={`Selection ${pp(s.selection, 2)}`}><DivergingBar value={s.selection} max={max} /></span>
-        </div>
-      ))}
-      <div className="small muted" style={{ marginTop: 10 }}>
-        Brinson-Fachler, daily, linked over {date(a.start)} to {date(a.end)}. Effects are in percentage points of return.
-      </div>
     </>
   );
 }
@@ -184,19 +188,22 @@ function Focus({ row, cohortVis }: { row: LeaderRow; cohortVis: string }) {
   const dq = useDecisionQuality(row.portfolio_id);
   return (
     <Panel
-      className="s5"
-      title={`Why ${row.code} is ${row.excess_return >= 0 ? "ahead of" : "behind"} the real fund`}
-      sub={`${who(row)} · ${row.decisions} decisions · ${row.open_breaches ? `${row.open_breaches} open breach${row.open_breaches > 1 ? "es" : ""}` : "no open breaches"}`}
-      right={<Link className="btn" to={`/p/${row.portfolio_id}/overview`}>Open portfolio</Link>}
+      className="s12"
+      title={`${row.code} vs real fund`}
+      info="Brinson-Fachler attribution, daily and linked. Effects are percentage points of return."
+      sub={`${who(row)} · ${row.decisions} decisions${row.open_breaches ? ` · ${row.open_breaches} open breach${row.open_breaches > 1 ? "es" : ""}` : ""}`}
+      right={<Link className="btn" to={`/p/${row.portfolio_id}/overview`}>Open</Link>}
     >
-      {at.isLoading ? <Skeleton height={320} /> : at.error ? <ErrorBox error={at.error} /> : at.data ? <AttributionPanel a={at.data} label={row.code} /> : <div className="empty">Not enough history to attribute yet.</div>}
-      <h3 style={{ fontSize: 13, margin: "18px 0 2px" }}>Decision quality</h3>
+      <div className="split">
+      <div>
+      {at.isLoading ? <Skeleton height={220} /> : at.error ? <ErrorBox error={at.error} /> : at.data ? <AttributionPanel a={at.data} label={row.code} part="summary" /> : <div className="empty">Not enough history to attribute yet.</div>}
+      <h3 style={{ margin: "20px 0 2px", display: "flex", alignItems: "center" }}>Decision quality<Info text="Share of decisions that beat the benchmark, by conviction 1 to 5. Red bars lost money on average." /></h3>
       {dq.data ? (
         <>
           <div className="row" style={{ gridTemplateColumns: "repeat(3,minmax(0,1fr))" }}>
-            <span><span className="small muted">Beat the benchmark</span><br /><b className="n">{row.hit_rate != null ? pct(row.hit_rate, 0) : "—"}</b> <span className="small muted">of {dq.data.scored} scored</span></span>
-            <span><span className="small muted">Conviction vs outcome</span><br /><b className="n">{ratio(dq.data.conviction_correlation)}</b> <span className="small muted">correlation</span></span>
-            <span><span className="small muted">House-limit overrides</span><br /><b className="n">{dq.data.overrides}</b></span>
+            <span><span className="small muted">Hit rate</span><br /><b className="n">{row.hit_rate != null ? pct(row.hit_rate, 0) : "—"}</b> <span className="small muted">of {dq.data.scored}</span></span>
+            <span><span className="small muted">Conviction pays?</span><br /><b className="n">{ratio(dq.data.conviction_correlation)}</b> <span className="small muted">corr.</span></span>
+            <span><span className="small muted">Overrides</span><br /><b className="n">{dq.data.overrides}</b></span>
           </div>
           <div style={{ display: "flex", gap: 4, alignItems: "flex-end", height: 64, marginTop: 8 }} aria-label="Hit rate by conviction, 1 to 5">
             {["1", "2", "3", "4", "5"].map((k) => {
@@ -204,17 +211,19 @@ function Focus({ row, cohortVis }: { row: LeaderRow; cohortVis: string }) {
               return (
                 <div key={k} style={{ flex: 1, textAlign: "center" }} title={c ? `Conviction ${k}: ${c.decisions} decisions, ${pct(c.hit_rate, 0)} beat the benchmark, average ${pp(c.avg_excess, 1)}` : `Conviction ${k}: none`}>
                   <div style={{ height: 44, display: "flex", alignItems: "flex-end" }}>
-                    <div style={{ width: "100%", height: `${Math.max(2, (c?.hit_rate ?? 0) * 44)}px`, background: c ? (c.avg_excess >= 0 ? "var(--you)" : "#E39A93") : "var(--line)", borderRadius: "3px 3px 0 0" }} />
+                    <div style={{ width: "100%", height: `${Math.max(2, (c?.hit_rate ?? 0) * 44)}px`, background: c ? (c.avg_excess >= 0 ? "var(--you)" : "var(--bad-soft)") : "var(--line)", borderRadius: "3px 3px 0 0" }} />
                   </div>
                   <div className="small muted">{k}</div>
                 </div>
               );
             })}
           </div>
-          <div className="small muted">Share of decisions that beat the benchmark, by conviction 1 to 5. Red bars lost on average.</div>
         </>
       ) : dq.error ? <ErrorBox error={dq.error} /> : <Skeleton height={100} />}
-      {cohortVis !== "live" && <div className="small muted" style={{ marginTop: 10 }}>Figures are shown {VIS[cohortVis]}.</div>}
+      {cohortVis !== "live" && <div className="small muted" style={{ marginTop: 10 }}>Shown {VIS[cohortVis]}.</div>}
+      </div>
+      <div>{at.data ? <AttributionPanel a={at.data} label={row.code} part="segments" /> : null}</div>
+      </div>
     </Panel>
   );
 }
@@ -224,19 +233,19 @@ function Breaches({ cid }: { cid: string }) {
   const [open, setOpen] = useState<"open" | "all">("open");
   const rows = (q.data ?? []).filter((b) => open === "all" || !b.closed_on);
   return (
-    <Panel flush className="s12" title="Limit breaches across the programme" sub="Passive breaches from market moves must be cured by the date shown; active breaches are blocked before they happen. Compliance records a decision on each." right={<Seg label="Breaches" value={open} onChange={setOpen} options={[{ value: "open", label: "Open" }, { value: "all", label: "All" }]} />}>
+    <Panel flush className="s12" title="Limit breaches" info="Passive breaches from market moves must be cured by the date shown. Active breaches are blocked before they happen. Compliance decides on each." right={<Seg label="Breaches" value={open} onChange={setOpen} options={[{ value: "open", label: "Open" }, { value: "all", label: "All" }]} />}>
       {q.error ? <div style={{ padding: 16 }}><ErrorBox error={q.error} /></div> : rows.length === 0 ? (
         <div className="empty">{open === "open" ? "No open breaches." : "No breaches in this programme."}</div>
       ) : (
         <div className="scroll-x">
           <table className="t">
-            <thead><tr><th scope="col">Portfolio</th><th scope="col" className="l">Limit</th><th scope="col" className="l">Subject</th><th scope="col">Worst</th><th scope="col">Limit</th><th scope="col">Opened</th><th scope="col">Cure by</th><th scope="col">Closed</th><th scope="col" className="l">Compliance</th></tr></thead>
+            <thead><tr><th scope="col">Portfolio</th><th scope="col" className="l">Rule</th><th scope="col" className="l">Subject</th><th scope="col">Worst</th><th scope="col">Limit</th><th scope="col">Opened</th><th scope="col">Cure by</th><th scope="col">Closed</th><th scope="col" className="l">Compliance</th></tr></thead>
             <tbody>
               {rows.map((b) => (
                 <tr key={b.id}>
                   <th scope="row">{b.portfolio_id ? <Link to={`/p/${b.portfolio_id}/overview`}>{b.code}</Link> : b.code}</th>
-                  <td className="l">{b.rule_name} <span className={`tag ${b.severity === "hard" ? "tag-bad" : "tag-warn"}`}>{b.severity === "hard" ? "Hard limit" : "Soft limit"}</span></td>
-                  <td className="l">{b.subject || "Whole portfolio"}</td>
+                  <td className="l">{b.rule_name} <span className={`tag ${b.severity === "hard" ? "tag-bad" : "tag-warn"}`}>{b.severity === "hard" ? "Hard" : "Soft"}</span></td>
+                  <td className="l">{b.subject || "Portfolio"}</td>
                   <td className="n neg">{pct(b.worst_value, 2)}</td>
                   <td className="n">{pct(b.limit, 2)}</td>
                   <td className="n">{date(b.opened_on)}</td>
@@ -278,20 +287,20 @@ export function ReviewPage() {
       key: "name", label: "Portfolio", align: "left", value: (r) => r.code,
       render: (r) => (
         <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-          <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: 4, background: r.kind === "real_fund" ? FUND : r.portfolio_id === focusId ? YOU : OTHER }} />
+          <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: 4, background: r.kind === "real_fund" ? C.fund : r.portfolio_id === focusId ? C.you : C.other }} />
           {r.kind === "real_fund" ? <b>Real fund</b> : <span><b>{r.code}</b><span className="muted"> {r.participant ?? r.name}</span></span>}
         </span>
       ),
     },
-    { key: "verdict", label: "Skill or luck?", align: "left", value: (r) => (r.verdict ? ["ahead", "inconclusive", "too_early", "behind"].indexOf(r.verdict) : null), render: (r) => (r.kind === "real_fund" && vs === "fund" ? <span className="muted">—</span> : <VerdictTag v={r.verdict} />) },
+    { key: "verdict", label: "Verdict", align: "left", value: (r) => (r.verdict ? ["ahead", "inconclusive", "too_early", "behind"].indexOf(r.verdict) : null), render: (r) => (r.kind === "real_fund" && vs === "fund" ? <span className="muted">—</span> : <VerdictTag v={r.verdict} />) },
     { key: "total", label: "Return", value: (r) => r.total_return, render: (r) => pct(r.total_return, 2, true), className: (r) => tone(r.total_return) },
-    { key: "excess", label: vs === "fund" ? "vs fund, a year" : "vs index, a year", value: (r) => r.excess_return, render: (r) => (r.kind === "real_fund" && vs === "fund" ? "—" : pp(r.excess_return, 2)), className: (r) => (r.kind === "real_fund" && vs === "fund" ? "muted" : tone(r.excess_return)) },
+    { key: "excess", label: vs === "fund" ? "vs fund p.a." : "vs index p.a.", value: (r) => r.excess_return, render: (r) => (r.kind === "real_fund" && vs === "fund" ? "—" : pp(r.excess_return, 2)), className: (r) => (r.kind === "real_fund" && vs === "fund" ? "muted" : tone(r.excess_return)) },
     { key: "ci", label: "90% range", value: (r) => r.excess_ci_low, render: (r) => (r.kind === "real_fund" && vs === "fund" ? "—" : <span className="muted">{pp(r.excess_ci_low, 1)} to {pp(r.excess_ci_high, 1)}</span>) },
     { key: "vol", label: "Volatility", value: (r) => r.volatility, render: (r) => pct(r.volatility, 1) },
     { key: "sharpe", label: "Sharpe", value: (r) => r.sharpe, render: (r) => ratio(r.sharpe) },
     { key: "ir", label: "Info ratio", value: (r) => (r.kind === "real_fund" && vs === "fund" ? null : r.information_ratio), render: (r) => (r.kind === "real_fund" && vs === "fund" ? "—" : ratio(r.information_ratio)) },
-    { key: "mdd", label: "Max drawdown", value: (r) => r.max_drawdown, render: (r) => pct(r.max_drawdown, 1) },
-    { key: "te", label: "Tracking error", value: (r) => r.tracking_error, render: (r) => (r.kind === "real_fund" && vs === "fund" ? "—" : pct(r.tracking_error, 1)) },
+    { key: "mdd", label: "Max DD", value: (r) => r.max_drawdown, render: (r) => pct(r.max_drawdown, 1) },
+    { key: "te", label: "TE", value: (r) => r.tracking_error, render: (r) => (r.kind === "real_fund" && vs === "fund" ? "—" : pct(r.tracking_error, 1)) },
     { key: "as", label: "Active share", value: (r) => r.active_share, render: (r) => (r.active_share == null ? "—" : pct(r.active_share, 0)) },
     { key: "turn", label: "Turnover", value: (r) => r.turnover, render: (r) => (r.turnover == null ? "—" : pct(r.turnover, 0)) },
     { key: "hit", label: "Hit rate", value: (r) => r.hit_rate, render: (r) => (r.hit_rate == null ? "—" : pct(r.hit_rate, 0)) },
@@ -308,52 +317,52 @@ export function ReviewPage() {
           <div className="head-row" style={{ paddingBottom: 0 }}>
             <div>
               <h1>{cohort?.name ?? "Programme review"}</h1>
-              <div className="muted" style={{ marginTop: 4, fontSize: 13 }}>
-                {d.participants} shadow portfolios against {fund ? "the real fund" : d.comparison_label}
-                {cohort ? ` · ${date(cohort.start_date)} to ${date(cohort.end_date)}` : ""} · results to {date(d.as_of)}
-                {cohort && cohort.reviewer_visibility !== "live" ? `, shown ${VIS[cohort.reviewer_visibility]}` : ""}
-              </div>
+              <Meta items={[
+                `${d.participants} managers`,
+                `vs ${vs === "fund" ? "real fund" : d.comparison_label}`,
+                cohort && `${date(cohort.start_date)} → ${date(cohort.end_date)}`,
+                `As of ${date(d.as_of)}`,
+                cohort && cohort.reviewer_visibility !== "live" && `Shown ${VIS[cohort.reviewer_visibility]}`,
+              ]} />
             </div>
             <div className="no-print" style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
-              <Seg label="Compare with" value={vs} onChange={setVs} options={[{ value: "fund", label: "Against the real fund" }, { value: "benchmark", label: "Against the index" }]} />
-              <Link className="btn" to={`/compliance/${cid}`}>Compliance{comp.data ? ` (${comp.data.counts.pending} waiting)` : ""}</Link>
-              <button type="button" className="btn" onClick={() => { setDlErr(null); download(`/cohorts/${cid}/export.csv?vs=${vs}&rank_by=${rankBy}`, `leaderboard-${d.as_of ?? ""}-vs-${vs}.csv`).catch(setDlErr); }}>Export CSV</button>
+              <Seg label="Compare with" value={vs} onChange={setVs} options={[{ value: "fund", label: "vs Fund" }, { value: "benchmark", label: "vs Index" }]} />
+              <Link className="btn" to={`/compliance/${cid}`}>Compliance{comp.data?.counts.pending ? <span className="tag tag-warn">{comp.data.counts.pending}</span> : null}</Link>
+              <button type="button" className="btn" onClick={() => { setDlErr(null); download(`/cohorts/${cid}/export.csv?vs=${vs}&rank_by=${rankBy}`, `leaderboard-${d.as_of ?? ""}-vs-${vs}.csv`).catch(setDlErr); }}>CSV</button>
               <Link className="btn btn-primary" to={`/report/${cid}`}>Board report</Link>
             </div>
           </div>
           <div className="kpis">
-            <Kpi label={`Ahead of ${vs === "fund" ? "the real fund" : "the index"}`} value={`${d.beating_comparison} of ${d.participants}`} sub={`${d.clearly_ahead} clearly ahead, ${d.clearly_behind} clearly behind (90%)`} subClass="muted" />
-            <Kpi label="Median excess return" value={pp(median, 2)} sub="Annualised, after costs and TER" subClass={tone(median)} />
-            <Kpi label="Real fund return" value={fund ? pct(fund.total_return, 2, true) : "—"} sub={fund ? `Sharpe ${ratio(fund.sharpe)}` : undefined} subClass="muted" />
-            <Kpi label="Best information ratio" value={shadow.length ? ratio(Math.max(...shadow.map((r) => r.information_ratio))) : "—"} sub={shadow.length ? shadow.reduce((a, b) => (b.information_ratio > a.information_ratio ? b : a)).code : undefined} subClass="muted" />
-            <Kpi label="Fund net assets" value={fund?.net_assets ? crore(fund.net_assets, 0) : "—"} sub="Every shadow mirrors these flows" subClass="muted" />
-            <Kpi label="Open breaches" value={shadow.reduce((t, r) => t + r.open_breaches, 0)} sub={`${shadow.reduce((t, r) => t + r.breaches, 0)} in total`} subClass="muted" />
+            <Kpi accent="brand" label={`Beating ${vs === "fund" ? "fund" : "index"}`} value={`${d.beating_comparison} / ${d.participants}`} sub={`${d.clearly_ahead} clearly ahead · ${d.clearly_behind} behind`} info="Clearly ahead or behind means the 90% confidence range of excess return is wholly above or below zero." />
+            <Kpi accent={median != null && median < 0 ? "bad" : "good"} label="Median excess" value={pp(median, 2)} sub="a year, after costs" subClass={tone(median)} />
+            <Kpi label="Real fund" value={fund ? pct(fund.total_return, 2, true) : "—"} sub={fund ? `Sharpe ${ratio(fund.sharpe)}` : undefined} />
+            <Kpi label="Best info ratio" value={shadow.length ? ratio(Math.max(...shadow.map((r) => r.information_ratio))) : "—"} sub={shadow.length ? shadow.reduce((a, b) => (b.information_ratio > a.information_ratio ? b : a)).code : undefined} />
+            <Kpi label="Fund AUM" value={fund?.net_assets ? crore(fund.net_assets, 0) : "—"} info="Every shadow portfolio receives the real fund's daily subscriptions and redemptions." />
+            <Kpi accent={shadow.some((r) => r.open_breaches) ? "warn" : undefined} label="Open breaches" value={shadow.reduce((t, r) => t + r.open_breaches, 0)} sub={`${shadow.reduce((t, r) => t + r.breaches, 0)} in total`} />
           </div>
         </div>
       </section>
       <main className="page">
         {dlErr ? <ErrorBox error={dlErr} /> : null}
         <div className="grid">
-          <Panel className="s7" title="Growth since the start" sub="Every shadow portfolio, rebased. Blue is the portfolio in focus, orange the real fund, dashed the index.">
+          <Panel className="s8" title="Growth since start" info="Every shadow portfolio rebased to its start. Click a dot or a table row to focus a manager.">
             <div className="legend">
-              <span><span className="sw" style={{ background: YOU }} />{focusRow?.code ?? "In focus"}</span>
-              <span><span className="sw" style={{ background: FUND }} />Real fund</span>
-              <span><span className="sw" style={{ background: OTHER }} />Other participants</span>
-              <span><svg width="14" height="4" aria-hidden="true"><line x1="0" y1="2" x2="14" y2="2" stroke={BENCH} strokeWidth="2" strokeDasharray="3 2" /></svg>{series.data?.labels.benchmark ?? "Benchmark"}</span>
+              <span><span className="sw" style={{ background: C.you }} />{focusRow?.code ?? "In focus"}</span>
+              <span><span className="sw" style={{ background: C.fund }} />Real fund</span>
+              <span><span className="sw" style={{ background: C.other }} />Others</span>
+              <span><span className="sw dash" />{series.data?.labels.benchmark ?? "Benchmark"}</span>
             </div>
             {series.data ? <NavChart s={series.data} focus={focusId} /> : series.error ? <ErrorBox error={series.error} /> : <Skeleton height={300} />}
-            <h3 style={{ fontSize: 13, margin: "18px 0 0" }}>Risk and return</h3>
-            <div className="small muted">Annualised. Select a point to see why that portfolio is ahead or behind.</div>
+          </Panel>
+          <Panel className="s4" title="Risk vs return" sub="Annualised · click to focus">
             <Scatter rows={rows} focus={focusId} onFocus={setFocus} />
           </Panel>
-          {focusRow ? <Focus row={focusRow} cohortVis={cohort?.reviewer_visibility ?? "live"} /> : <Panel className="s5"><div className="empty">No shadow portfolios yet.</div></Panel>}
-          <Panel flush className="s12" title="Leaderboard" sub={`Ranked by ${RANK_LABEL[d.rank_by].toLowerCase()}${d.rank_by === "return" ? " since the start" : ""}. Excess return is annualised against ${d.comparison_label}; the 90% range comes from a block bootstrap of daily returns. Select a row to focus.`}
-            right={<Seg<RankBy> label="Rank by" value={rankBy} onChange={setRankBy} options={(Object.keys(RANK_LABEL) as RankBy[]).map((k) => ({ value: k, label: RANK_LABEL[k] }))} />}>
+          <Panel flush className="s12" title="Leaderboard" sub={`Ranked by ${RANK_LABEL[d.rank_by].toLowerCase()}`} info={`Excess return is annualised against ${d.comparison_label}. The 90% range comes from a block bootstrap of daily returns. Active share: how much differs from the real fund today (0% a copy). Returns are Direct plan after TER and trading costs.`}
+            right={<Seg<RankBy> label="Rank by" value={rankBy} onChange={setRankBy} options={(Object.keys(RANK_LABEL) as RankBy[]).map((k) => ({ value: k, label: RANK_SHORT[k] }))} />}>
             <SortTable key={rankBy} rows={rows} cols={cols} rowKey={(r) => r.portfolio_id} initial={{ key: "rank", dir: 1 }} selected={focusId} onRowClick={(r) => r.kind === "shadow" && setFocus(r.portfolio_id)} minWidth={1320} caption="Leaderboard" />
-            <div className="small muted" style={{ padding: "10px 16px" }}>
-              {plain(shadow[0]?.sessions ?? 0, 0)} sessions. Returns are for the Direct plan after TER and trading costs. Active share is how much of the portfolio differs from the real fund today (0% a copy, 100% nothing in common). Names are shown only to leadership and compliance.
-            </div>
+            <div className="small muted" style={{ padding: "10px 18px" }}>{plain(shadow[0]?.sessions ?? 0, 0)} sessions · names visible to leadership and compliance only</div>
           </Panel>
+          {focusRow ? <Focus row={focusRow} cohortVis={cohort?.reviewer_visibility ?? "live"} /> : <Panel className="s12"><div className="empty">No shadow portfolios yet.</div></Panel>}
           <Breaches cid={cid} />
         </div>
       </main>

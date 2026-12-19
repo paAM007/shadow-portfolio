@@ -5,6 +5,7 @@ import { AXIS, EChart, TOOLTIP } from "../../components/EChart";
 import { DivergingBar, ErrorBox, Panel, Seg, Skeleton, StatusDot } from "../../components/ui";
 import { BUCKET_LABEL, cr, date, money, num, pct, pp } from "../../lib/format";
 import { ReviewTag } from "../Compliance";
+import { C } from "../../lib/theme";
 
 type Range = "1M" | "3M" | "6M" | "Start";
 const RANGE_DAYS: Record<Range, number | null> = { "1M": 31, "3M": 92, "6M": 183, Start: null };
@@ -36,7 +37,7 @@ function PerformanceChart({ s }: { s: Series }) {
           const i = ps[0]?.dataIndex ?? 0;
           const row = (label: string, color: string, v: number | undefined, dash = false) =>
             `<div style="display:flex;justify-content:space-between;gap:16px"><span><span style="display:inline-block;width:10px;height:2px;margin-right:6px;vertical-align:middle;background:${dash ? "none" : color};border-top:${dash ? `2px dashed ${color}` : "none"}"></span>${label}</span><b>${pct(v ?? NaN, 2, true)}</b></div>`;
-          return `<div style="font-weight:600;margin-bottom:6px">${date(x[i])}</div>${row("You", "#257DE0", you[i])}${row("Real fund", "#E76624", fund[i])}${row(s.labels.benchmark, "#7D879B", bench[i], true)}<div style="display:flex;justify-content:space-between;gap:16px;border-top:1px solid #EEF1F5;margin-top:6px;padding-top:6px"><span>Gap to fund</span><b>${pp((you[i] ?? 0) - (fund[i] ?? 0), 2)}</b></div>`;
+          return `<div style="font-weight:600;margin-bottom:6px">${date(x[i])}</div>${row("You", C.you, you[i])}${row("Real fund", C.fund, fund[i])}${row(s.labels.benchmark, C.bench, bench[i], true)}<div style="display:flex;justify-content:space-between;gap:16px;border-top:1px solid ${C.line};margin-top:6px;padding-top:6px"><span>Gap to fund</span><b>${pp((you[i] ?? 0) - (fund[i] ?? 0), 2)}</b></div>`;
         },
       },
       xAxis: { type: "category", data: x, boundaryGap: false, ...AXIS, splitLine: { show: false }, axisLabel: { ...AXIS.axisLabel, formatter: (v: string) => date(v, false), hideOverlap: true } },
@@ -45,10 +46,10 @@ function PerformanceChart({ s }: { s: Series }) {
         // The band between you and the fund: an invisible base line at the lower of the two, plus the gap stacked on it.
         // stackStrategy "all" stacks negative values too; the default only stacks same-sign values, which broke the band below zero.
         { type: "line", data: lo.map(p), stack: "gap", stackStrategy: "all", symbol: "none", lineStyle: { opacity: 0 }, silent: true, tooltip: { show: false } },
-        { type: "line", data: gap.map(p), stack: "gap", stackStrategy: "all", symbol: "none", lineStyle: { opacity: 0 }, areaStyle: { color: "rgba(37,125,224,.13)" }, silent: true },
-        { name: s.labels.benchmark, type: "line", data: bench.map(p), symbol: "none", lineStyle: { color: "#7D879B", width: 1.6, type: [4, 3] } },
-        { name: "Real fund", type: "line", data: fund.map(p), symbol: "none", lineStyle: { color: "#E76624", width: 2 } },
-        { name: "You", type: "line", data: you.map(p), symbol: "none", lineStyle: { color: "#257DE0", width: 2.4 } },
+        { type: "line", data: gap.map(p), stack: "gap", stackStrategy: "all", symbol: "none", lineStyle: { opacity: 0 }, areaStyle: { color: C.band }, silent: true },
+        { name: s.labels.benchmark, type: "line", data: bench.map(p), symbol: "none", lineStyle: { color: C.bench, width: 1.6, type: [4, 3] } },
+        { name: "Real fund", type: "line", data: fund.map(p), symbol: "none", lineStyle: { color: C.fund, width: 2 } },
+        { name: "You", type: "line", data: you.map(p), symbol: "none", lineStyle: { color: C.you, width: 2.4 } },
       ],
     };
   }, [s, range]);
@@ -57,15 +58,15 @@ function PerformanceChart({ s }: { s: Series }) {
   return (
     <Panel
       className="s8"
-      title="Performance against the real fund"
-      sub="Direct plan, after TER and trading costs. Rebased to the start of the period."
+      title="Performance"
+      info="Direct plan, after TER and trading costs, rebased to the start of the period."
       right={<Seg label="Period" value={range} onChange={setRange} options={(["1M", "3M", "6M", "Start"] as Range[]).map((r) => ({ value: r, label: r === "Start" ? "Since start" : r }))} />}
     >
       <div className="legend">
         <span><span className="sw" style={{ background: "var(--you)" }} />You</span>
         <span><span className="sw" style={{ background: "var(--fund)" }} />Real fund</span>
-        <span><svg width="14" height="4" aria-hidden="true"><line x1="0" y1="2" x2="14" y2="2" stroke="#7D879B" strokeWidth="2" strokeDasharray="3 2" /></svg>{s.labels.benchmark}</span>
-        <span><span className="sw" style={{ height: 10, background: "rgba(37,125,224,.14)" }} />Gap to the real fund</span>
+        <span><span className="sw dash" />{s.labels.benchmark}</span>
+        <span><span className="sw" style={{ height: 10, background: "var(--band)" }} />Gap</span>
       </div>
       <EChart option={option} height={300} label={aria} />
     </Panel>
@@ -79,10 +80,10 @@ function AssetMix({ o }: { o: Overview }) {
     .filter((r) => Math.abs(r.you) > 1e-6 || (r.fund ?? 0) > 1e-6);
   const max = Math.max(0.01, ...rows.map((r) => Math.abs(r.you - (r.fund ?? r.you))));
   return (
-    <Panel className="s4" title="Asset mix" sub={o.fund_mix ? `% of net assets. The real fund's mix is estimated for ${date(o.fund_mix.as_of)} from its ${o.fund_mix.disclosure ? `${date(o.fund_mix.disclosure)} ` : ""}portfolio disclosure, moved with market prices.` : "% of net assets"}>
+    <Panel className="s4" title="Asset mix" sub="% of net assets" info={o.fund_mix ? `Fund mix estimated for ${date(o.fund_mix.as_of)} from its ${o.fund_mix.disclosure ? `${date(o.fund_mix.disclosure)} ` : ""}disclosure, moved with market prices. Derivatives show net exposure: a short index future is a negative weight.` : "Derivatives show net exposure: a short index future is a negative weight."}>
       <table className="t" style={{ marginTop: 10 }}>
         <thead>
-          <tr><th scope="col">Asset class</th><th scope="col">You</th>{o.fund_mix && <><th scope="col">Fund</th><th scope="col" style={{ width: "34%", textAlign: "center" }}>Under or over</th></>}</tr>
+          <tr><th scope="col">Class</th><th scope="col">You</th>{o.fund_mix && <><th scope="col">Fund</th><th scope="col" style={{ width: "34%", textAlign: "center" }}>Active</th></>}</tr>
         </thead>
         <tbody>
           {rows.map((r) => (
@@ -93,7 +94,7 @@ function AssetMix({ o }: { o: Overview }) {
                 <>
                   <td className="n muted">{r.fund == null ? "—" : pct(r.fund, 1)}</td>
                   <td title={pp(r.you - (r.fund ?? 0))}>
-                    <DivergingBar value={r.you - (r.fund ?? 0)} max={max} color={r.you >= (r.fund ?? 0) ? "var(--you)" : "#9DB9DB"} />
+                    <DivergingBar value={r.you - (r.fund ?? 0)} max={max} color={r.you >= (r.fund ?? 0) ? "var(--you)" : "var(--you-soft)"} />
                   </td>
                 </>
               )}
@@ -101,9 +102,6 @@ function AssetMix({ o }: { o: Overview }) {
           ))}
         </tbody>
       </table>
-      <div className="small muted" style={{ marginTop: 10, lineHeight: 1.5 }}>
-        Derivatives show net exposure; a short index future appears as a negative weight.
-      </div>
     </Panel>
   );
 }
@@ -151,7 +149,7 @@ function BreachList({ breaches }: { breaches: Breach[] }) {
   if (recent.length === 0) return null;
   return (
     <div style={{ borderTop: "1px solid var(--line)", padding: "12px 16px" }}>
-      <h3 style={{ fontSize: 13, margin: 0 }}>Breaches</h3>
+      <h3 style={{ margin: 0 }}>Breaches</h3>
       {recent.map((b) => (
         <div key={b.id} className="row" style={{ gridTemplateColumns: "minmax(0,1fr) auto", padding: "8px 0" }}>
           <div style={{ minWidth: 0 }}>
@@ -174,7 +172,7 @@ function Limits({ pid }: { pid: string }) {
   const q = useLimits(pid);
   const [all, setAll] = useState(false);
   return (
-    <Panel className="s7" flush title="Investment limits" sub="Checked before every order and at each NAV. The black tick marks the limit." right={q.data && <button type="button" className="btn" onClick={() => setAll(!all)}>{all ? "Show the closest 10" : `Show all ${q.data.rules.length}`}</button>}>
+    <Panel className="s7" flush title="Investment limits" info="Checked before every order and at each NAV. The tick on each bar marks the limit." right={q.data && <button type="button" className="btn" onClick={() => setAll(!all)}>{all ? "Top 10" : `All ${q.data.rules.length}`}</button>}>
       {q.error ? <ErrorBox error={q.error} /> : q.data ? <><LimitRows rules={q.data.rules} all={all} /><BreachList breaches={q.data.breaches} /></> : <Skeleton height={300} />}
     </Panel>
   );
@@ -197,9 +195,9 @@ function NavBuildUp({ o }: { o: Overview }) {
   const plan = o.plans[o.primary_plan];
   const others = Object.entries(o.plans).filter(([k]) => k !== o.primary_plan);
   return (
-    <Panel className="s5" title="How the NAV is struck" sub={`₹ crore, ${date(o.as_of)} close`}>
+    <Panel className="s5" title="NAV build-up" sub={`₹ Cr · ${date(o.as_of)}`} info="Plans share one pool of assets; each NAV differs only by its expense ratio. Equities at exchange close, debt and money market at valuation prices, futures at settlement price.">
       <table className="t" style={{ marginTop: 10 }}>
-        <thead><tr><th scope="col" style={{ width: "70%" }}>Line item</th><th scope="col">₹ Cr</th></tr></thead>
+        <thead><tr><th scope="col" style={{ width: "70%" }}>Item</th><th scope="col">₹ Cr</th></tr></thead>
         <tbody>
           {BUILD_UP.filter(([k]) => Math.abs(num(o.build_up[k] ?? 0)) >= 1e4).map(([k, label]) => {
             const raw = num(o.build_up[k]);
@@ -216,14 +214,12 @@ function NavBuildUp({ o }: { o: Overview }) {
       </table>
       {plan && (
         <div className="note note-info" style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 12 }}>
-          <span>{o.primary_plan[0]!.toUpperCase() + o.primary_plan.slice(1)} plan: {cr(plan.net_assets, 1)} Cr over {cr(plan.units, 2)} Cr units</span>
+          <span>{o.primary_plan[0]!.toUpperCase() + o.primary_plan.slice(1)}: {cr(plan.net_assets, 1)} Cr ÷ {cr(plan.units, 2)} Cr units</span>
           <span className="n" style={{ fontSize: 20, fontWeight: 600, color: "var(--ink)" }}>{money(plan.nav, 4)}</span>
         </div>
       )}
       <div className="small muted" style={{ marginTop: 10, lineHeight: 1.5 }}>
-        {others.map(([k, p]) => `${k[0]!.toUpperCase() + k.slice(1)} plan ${money(p.nav, 4)} (TER ${pct(p.ter, 2)}). `)}
-        Plans share one pool of assets; each NAV differs only by its expense ratio. Equities at exchange close, debt
-        and money market at valuation prices, futures at settlement price.
+        {others.map(([k, p]) => `${k[0]!.toUpperCase() + k.slice(1)} ${money(p.nav, 4)} · TER ${pct(p.ter, 2)}`).join("  ·  ")}
       </div>
     </Panel>
   );

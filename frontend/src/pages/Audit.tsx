@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Fragment, useState, type FormEvent } from "react";
 import { api, download } from "../api/client";
 import { useAudit, useAuditActions, type AuditFilter } from "../api/hooks";
-import { ErrorBox, Loading, Panel } from "../components/ui";
+import { ErrorBox, Loading, Panel, Meta, Info } from "../components/ui";
 import { dateTime, plain } from "../lib/format";
 
 interface VerifyOut { ok: boolean; checked: number; first_bad_seq: number | null; reason: string | null }
@@ -62,13 +62,11 @@ export function AuditPage() {
           <div className="head-row">
             <div>
               <h1>Audit trail</h1>
-              <div className="muted" style={{ marginTop: 4, fontSize: 13 }}>
-                Every sign-in, order, journal note, compliance decision, daily close, data load, export and admin change. Hash-chained and append-only: who, what and when are sealed with each record.
-              </div>
+              <Meta items={["Hash-chained", "Append-only", "Every sign-in, order, decision, run, export and admin change"]} />
             </div>
             <div className="no-print" style={{ display: "flex", gap: 8 }}>
-              <button type="button" className="btn" onClick={() => void v.refetch()} disabled={v.isFetching}>{v.isFetching ? "Verifying" : "Verify again"}</button>
-              <button type="button" className="btn btn-primary" onClick={() => { setDlErr(null); download("/audit/export.jsonl", "audit-chain.jsonl").catch(setDlErr); }}>Export chain</button>
+              <button type="button" className="btn" onClick={() => void v.refetch()} disabled={v.isFetching}>{v.isFetching ? "Verifying" : "Verify"}</button>
+              <button type="button" className="btn btn-primary" onClick={() => { setDlErr(null); download("/audit/export.jsonl", "audit-chain.jsonl").catch(setDlErr); }}>Export</button>
             </div>
           </div>
         </div>
@@ -79,17 +77,17 @@ export function AuditPage() {
             {v.error ? <ErrorBox error={v.error} /> : v.data ? (
               v.data.ok ? (
                 <div className="note note-good" role="status" style={{ marginTop: 0 }}>
-                  <b>The chain is intact.</b> {plain(v.data.checked, 0)} events checked: each record matches its hash, links to the one before, and says the same who, what and when it was sealed with.
+                  <b>Chain intact</b> · {plain(v.data.checked, 0)} events verified <Info text="Each record matches its hash, links to the one before, and still says the same who, what and when it was sealed with." />
                 </div>
               ) : (
                 <div className="note note-bad" role="alert" style={{ marginTop: 0 }}>
-                  <b>The chain is broken at event {v.data.first_bad_seq}.</b> {v.data.reason} Treat everything from this event on as untrusted and escalate to the CISO and the compliance officer.
+                  <b>Chain broken at event {v.data.first_bad_seq}.</b> {v.data.reason} Treat everything from here on as untrusted; escalate to the CISO and compliance.
                 </div>
               )
             ) : null}
             {dlErr ? <ErrorBox error={dlErr} /> : null}
           </div>
-          <Panel flush className="s12" title="Events" sub="Newest first. Select an event to see its full sealed record.">
+          <Panel flush className="s12" title="Events" info="Newest first. Select an event to see its full sealed record.">
             <form className="filters" onSubmit={submit} aria-label="Filter events">
               <label className="label">Person
                 <input className="field" value={draft.actor} onChange={set("actor")} placeholder="Name or sign-in id" />

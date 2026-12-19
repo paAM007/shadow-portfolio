@@ -10,11 +10,27 @@ import { initials } from "../lib/format";
 interface DemoUser { subject: string; name: string; roles: string[]; style: string | null }
 
 const ROLE_TEXT: Record<string, string> = {
-  reviewer: "Leadership: league table, every portfolio, attribution and the board report",
-  compliance: "Compliance: reviews overrides and breaches, audit trail",
-  admin: "Programme office: people, roles and programmes",
-  operator: "Operations: daily batch and data feeds",
+  reviewer: "CIO · Leadership",
+  compliance: "Compliance",
+  admin: "Programme office",
+  operator: "Operations",
 };
+
+function HeroChart() {
+  // Decorative: two lines pulling apart, the idea of the product at a glance.
+  return (
+    <svg viewBox="0 0 480 200" className="hero-chart" aria-hidden="true">
+      <defs>
+        <linearGradient id="hg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#4c8dff" stopOpacity=".35" /><stop offset="1" stopColor="#4c8dff" stopOpacity="0" /></linearGradient>
+      </defs>
+      {[40, 80, 120, 160].map((y) => <line key={y} x1="0" x2="480" y1={y} y2={y} stroke="currentColor" strokeOpacity=".08" />)}
+      <path d="M0 150 C40 140 70 128 100 132 S160 110 190 104 S250 120 280 92 S340 70 370 62 S440 40 480 28 L480 200 L0 200Z" fill="url(#hg)" />
+      <path d="M0 150 C40 140 70 128 100 132 S160 110 190 104 S250 120 280 92 S340 70 370 62 S440 40 480 28" fill="none" stroke="#4c8dff" strokeWidth="2.5" />
+      <path d="M0 150 C40 146 70 140 100 142 S160 128 190 126 S250 134 280 118 S340 108 370 102 S440 90 480 84" fill="none" stroke="#f5a524" strokeWidth="2" />
+      <path d="M0 150 C50 148 90 146 130 144 S200 138 250 136 S330 128 380 124 S450 118 480 116" fill="none" stroke="#8090a6" strokeWidth="1.5" strokeDasharray="5 4" />
+    </svg>
+  );
+}
 
 export function SignIn({ cfg }: { cfg: PublicConfig }) {
   const nav = useNavigate();
@@ -46,52 +62,53 @@ export function SignIn({ cfg }: { cfg: PublicConfig }) {
 
   return (
     <main className="signin">
-      <div className="signin-card">
-        <div style={{ display: "flex", alignItems: "center", gap: 10, background: "var(--bar)", color: "var(--bar-text)", margin: "-28px -28px 24px", padding: "14px 28px", borderRadius: "14px 14px 0 0" }}>
-          <Logo />
-          <span style={{ fontWeight: 600, fontSize: 15 }}>Shadow Portfolio</span>
+      <section className="hero">
+        <div className="brand"><Logo size={34} /><span><b>Shadow</b> Portfolio</span></div>
+        <div>
+          <h1>Find the fund managers who beat the fund.</h1>
+          <p>Paper portfolios run against your real scheme, with the same flows, costs and SEBI limits.</p>
+          <HeroChart />
+          <div className="hero-legend"><span className="sw" style={{ background: "#4c8dff" }} />Shadow manager <span className="sw" style={{ background: "#f5a524" }} />Real fund <span className="sw dash" />Index</div>
         </div>
-        <h1 style={{ margin: 0, fontSize: 22, letterSpacing: "-0.02em" }}>Sign in</h1>
-        {idle && <div className="note note-info" role="status">You were signed out after {idle} minutes without activity. Sign in again to carry on.</div>}
+        <div className="hero-foot">Paper money only · every action sealed in an audit trail</div>
+      </section>
+      <section className="picker">
+        <h2>Sign in</h2>
+        {idle && <div className="note note-info" role="status">Signed out after {idle} minutes idle.</div>}
         {cfg.auth_mode === "oidc" ? (
-          <>
-            <p className="muted">Use your company account.</p>
-            <button type="button" className="btn btn-primary" onClick={() => void oidcSignIn()}>Continue with single sign-on</button>
-          </>
+          <button type="button" className="btn btn-primary btn-block" style={{ marginTop: 16 }} onClick={() => void oidcSignIn()}>Continue with single sign-on</button>
         ) : (
           <>
-            <p className="muted" style={{ marginTop: 6 }}>
-              Demo mode with sample data and paper money. Choose who to sign in as.
-            </p>
+            <p className="muted" style={{ margin: "4px 0 0" }}>Demo · pick a person</p>
             {err != null && <ErrorBox error={err} />}
             {users.error && <ErrorBox error={users.error} />}
-            <h2 style={{ fontSize: 13, fontWeight: 600, margin: "18px 0 0", color: "var(--muted)" }}>Leadership and oversight</h2>
+            <div className="group-h">Leadership and oversight</div>
             <div className="people">
               {staff.map((u) => (
                 <button key={u.subject} type="button" className="person" onClick={() => void pick(u.subject)}>
                   <span className="avatar" aria-hidden="true">{initials(u.name)}</span>
                   <span>
-                    <b style={{ display: "block" }}>{u.name}</b>
-                    <span className="small muted">{u.roles.map((r) => ROLE_TEXT[r] ?? r).join("; ")}</span>
+                    <b>{u.name}</b>
+                    <span className="small muted">{u.roles.map((r) => ROLE_TEXT[r] ?? r).join(" · ")}</span>
                   </span>
                 </button>
               ))}
             </div>
-            <h2 style={{ fontSize: 13, fontWeight: 600, margin: "22px 0 0", color: "var(--muted)" }}>Fund managers running a shadow portfolio</h2>
+            <div className="group-h">Fund managers</div>
             <div className="people">
               {managers.map((u) => (
                 <button key={u.subject} type="button" className="person" onClick={() => void pick(u.subject)}>
-                  <span className="avatar" aria-hidden="true">{initials(u.name)}</span>
+                  <span className="avatar" aria-hidden="true">{u.subject.replace("demo:p-", "")}</span>
                   <span>
-                    <b style={{ display: "block" }}>{u.name}</b>
-                    <span className="small muted">{u.subject.replace("demo:", "").toUpperCase()}, {u.style}</span>
+                    <b>{u.name}</b>
+                    <span className="small muted">{u.style}</span>
                   </span>
                 </button>
               ))}
             </div>
           </>
         )}
-      </div>
+      </section>
     </main>
   );
 }

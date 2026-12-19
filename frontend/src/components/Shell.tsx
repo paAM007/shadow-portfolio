@@ -4,12 +4,34 @@ import { signOut } from "../api/auth";
 import { useMe, useOps } from "../api/hooks";
 import type { CohortInfo, Me, PublicConfig } from "../api/types";
 import { initials } from "../lib/format";
+import { applyTheme, storedTheme, type Theme } from "../lib/theme";
 
-export function Logo() {
+export function Logo({ size = 28 }: { size?: number }) {
   return (
-    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true">
-      <path d="M3 18 L9 11 L14 14 L23 5" fill="none" stroke="#6AA9F0" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M3 22 L9 16 L14 19 L23 11" fill="none" stroke="#6AA9F0" strokeOpacity=".45" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" strokeDasharray="1 4" />
+    <svg width={size} height={size} viewBox="0 0 28 28" aria-hidden="true">
+      <defs>
+        <linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#ffc24d" /><stop offset="1" stopColor="#f08a24" /></linearGradient>
+      </defs>
+      <rect width="28" height="28" rx="7" fill="url(#lg)" />
+      <path d="M5 19 L11 12.5 L15.5 15.5 L23 7.5" fill="none" stroke="#1a1204" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M5 23 L11 17.5 L15.5 20 L23 13" fill="none" stroke="#1a1204" strokeOpacity=".45" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" strokeDasharray="1 3.4" />
+    </svg>
+  );
+}
+
+const ICON: Record<string, string> = {
+  fm: "M3 17V7m5 10V4m5 13v-7m5 7V9",
+  lead: "M4 18h16M6 15l4-5 3 3 5-7",
+  comp: "M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6l7-3zm-3 9l2 2 4-4",
+  audit: "M7 4h10v16H7zM10 8h4M10 12h4M10 16h2",
+  ops: "M12 8a4 4 0 100 8 4 4 0 000-8zm0-5v3m0 12v3m9-9h-3M6 12H3m15.4-6.4l-2.1 2.1M7.7 16.3l-2.1 2.1m12.8 0l-2.1-2.1M7.7 7.7L5.6 5.6",
+  admin: "M9 11a3 3 0 100-6 3 3 0 000 6zm-6 9c0-3.3 2.7-6 6-6s6 2.7 6 6m1-9a3 3 0 100-6m2 15c0-2.4-1.2-4.5-3-5.6",
+};
+
+function NavIcon({ k }: { k: string }) {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+      <path d={ICON[k] ?? ICON.fm} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }
@@ -71,9 +93,9 @@ function Freshness({ m }: { m: Me }) {
   const first = o.problems.find((p) => p.severity === "error") ?? o.problems[0];
   return (
     <div className={`banner ${o.level === "error" ? "banner-bad" : "banner-warn"}`} role="status">
-      <b>{o.level === "error" ? "The daily run needs action." : "Data needs attention."}</b> {first?.text}
-      {o.problems.length > 1 ? ` (and ${o.problems.length - 1} more)` : ""}
-      {canOps && <> <Link to="/ops">Open operations</Link></>}
+      <b>{o.level === "error" ? "Daily run failed" : "Data delayed"}</b> {first?.text}
+      {o.problems.length > 1 ? ` (+${o.problems.length - 1})` : ""}
+      {canOps && <> <Link to="/ops">Operations</Link></>}
     </div>
   );
 }
@@ -83,6 +105,8 @@ export function Shell({ cfg }: { cfg: PublicConfig }) {
   const nav = useNavigate();
   const location = useLocation();
   const idle = useIdleLock(cfg.idle_timeout_minutes ?? 15);
+  const [theme, setTheme] = useState<Theme>(storedTheme);
+  useEffect(() => applyTheme(theme), [theme]);
   const m = me.data;
   const cohort = currentCohort(m);
   const prog = cohort ? dayOf(cohort.start_date, cohort.end_date, cohort.last_run_date) : null;
@@ -99,53 +123,65 @@ export function Shell({ cfg }: { cfg: PublicConfig }) {
   if (has("compliance", "operator")) items.push({ key: "audit", label: "Audit trail", to: "/audit", on: at("/audit") });
   if (has("operator", "admin")) items.push({ key: "ops", label: "Operations", to: "/ops", on: at("/ops") });
   if (has("admin")) items.push({ key: "admin", label: "Administration", to: "/admin/people", on: at("/admin") });
+  const role = m ? (mine ? `${mine.code} · Fund manager` : has("reviewer") ? "Leadership" : has("compliance") ? "Compliance" : has("admin") ? "Programme office" : has("operator") ? "Operations" : "") : "";
 
   return (
-    <>
+    <div className="app">
       <a href="#main" className="sr-only">Skip to content</a>
-      <header className="appbar">
+      <aside className="side">
         <NavLink to="/" className="brand">
           <Logo />
-          <span>Shadow Portfolio</span>
+          <span><b>Shadow</b> Portfolio</span>
         </NavLink>
+        <nav aria-label="Views" className="side-nav">
+          {items.map((i) => (
+            <button key={i.key} type="button" aria-current={i.on ? "page" : undefined} onClick={() => nav(i.to)}>
+              <NavIcon k={i.key} />
+              <span>{i.label}</span>
+            </button>
+          ))}
+        </nav>
         {cohort && prog && (
-          <div className="programme" title={`${cohort.name}: day ${prog.day} of ${prog.total}`}>
-            <span className="pname">{cohort.name}</span>
-            <span className="progress" aria-hidden="true">
-              <span style={{ width: `${(100 * prog.day) / prog.total}%` }} />
-            </span>
-            <span className="n">Day {prog.day} of {prog.total}</span>
+          <div className="side-prog" title={`${cohort.name}: day ${prog.day} of ${prog.total}`}>
+            <div className="side-cap">Programme</div>
+            <div className="pname">{cohort.name}</div>
+            <span className="progress" aria-hidden="true"><span style={{ width: `${(100 * prog.day) / prog.total}%` }} /></span>
+            <div className="n small">Day {prog.day} / {prog.total}</div>
           </div>
-        )}
-        {items.length > 1 && (
-          <nav aria-label="Views" className="seg">
-            {items.map((i) => (
-              <button key={i.key} type="button" aria-pressed={i.on} onClick={() => nav(i.to)}>{i.label}</button>
-            ))}
-          </nav>
         )}
         {m && (
           <div className="who">
             <span className="avatar" aria-hidden="true">{initials(m.name)}</span>
-            <span className="wname">{m.name}</span>
+            <span className="wname"><b>{m.name}</b><span>{role}</span></span>
+            <button type="button" className="iconbtn" aria-label={theme === "dark" ? "Use the light theme" : "Use the dark theme"} title={theme === "dark" ? "Light theme" : "Dark theme"} onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>
+              <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+                {theme === "dark" ? <path d="M12 4V2m0 20v-2m8-8h2M2 12h2m13.7-5.7l1.4-1.4M4.9 19.1l1.4-1.4m0-11.4L4.9 4.9m14.2 14.2l-1.4-1.4M12 7a5 5 0 100 10 5 5 0 000-10z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /> : <path d="M20 14.5A8 8 0 019.5 4 8 8 0 1020 14.5z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />}
+              </svg>
+            </button>
             {cfg.auth_mode === "dev" ? (
-              <button type="button" className="linkbtn" onClick={() => nav("/signin")}>Switch user</button>
+              <button type="button" className="iconbtn" aria-label="Switch user" title="Switch user" onClick={() => nav("/signin")}>
+                <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
+              </button>
             ) : (
-              <button type="button" className="linkbtn" onClick={() => void signOut()}>Sign out</button>
+              <button type="button" className="iconbtn" aria-label="Sign out" title="Sign out" onClick={() => void signOut()}>
+                <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
+              </button>
             )}
           </div>
         )}
-      </header>
-      {m && <Freshness m={m} />}
-      {idle.warn && (
-        <div className="toast note note-warn" role="alertdialog" aria-live="assertive" aria-label="About to sign out">
-          <b>You will be signed out in a minute</b> because nothing has happened for a while.{" "}
-          <button type="button" className="btn" style={{ marginLeft: 8 }} onClick={idle.stay}>Stay signed in</button>
+      </aside>
+      <div className="main-col">
+        {m && <Freshness m={m} />}
+        {idle.warn && (
+          <div className="toast note note-warn" role="alertdialog" aria-live="assertive" aria-label="About to sign out">
+            <b>Signing out in 1 minute</b> (no activity).{" "}
+            <button type="button" className="btn" style={{ marginLeft: 8 }} onClick={idle.stay}>Stay signed in</button>
+          </div>
+        )}
+        <div id="main" key={theme}>
+          <Outlet />
         </div>
-      )}
-      <div id="main">
-        <Outlet />
       </div>
-    </>
+    </div>
   );
 }

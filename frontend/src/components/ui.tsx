@@ -1,15 +1,24 @@
 import type { ReactNode } from "react";
 import { ApiError } from "../api/client";
 
-export function Panel({ title, sub, right, className = "", flush, children, id }: {
-  title?: ReactNode; sub?: ReactNode; right?: ReactNode; className?: string; flush?: boolean; children?: ReactNode; id?: string;
+/** A small "i" that shows an explanation on hover or keyboard focus, so screens stay short. */
+export function Info({ text }: { text: string }) {
+  return (
+    <span className="info" tabIndex={0} role="img" aria-label={text} data-tip={text}>
+      <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="none" stroke="currentColor" strokeWidth="1.4" /><path d="M8 7v4.5M8 4.6v.1" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>
+    </span>
+  );
+}
+
+export function Panel({ title, sub, info, right, className = "", flush, children, id }: {
+  title?: ReactNode; sub?: ReactNode; info?: string; right?: ReactNode; className?: string; flush?: boolean; children?: ReactNode; id?: string;
 }) {
   return (
     <section className={`panel ${flush ? "flush" : ""} ${className}`} aria-labelledby={id && title ? `${id}-h` : undefined}>
       {(title || right) && (
         <div className="panel-head">
-          <div>
-            {title && <h2 id={id ? `${id}-h` : undefined}>{title}</h2>}
+          <div style={{ minWidth: 0 }}>
+            {title && <h2 id={id ? `${id}-h` : undefined}>{title}{info && <Info text={info} />}</h2>}
             {sub && <div className="sub">{sub}</div>}
           </div>
           {right}
@@ -34,12 +43,23 @@ export function Seg<T extends string>({ options, value, onChange, label, classNa
   );
 }
 
-export function Kpi({ label, value, sub, subClass = "" }: { label: string; value: ReactNode; sub?: ReactNode; subClass?: string }) {
+export function Kpi({ label, value, sub, subClass = "", info, accent }: {
+  label: string; value: ReactNode; sub?: ReactNode; subClass?: string; info?: string; accent?: "good" | "bad" | "warn" | "brand";
+}) {
   return (
-    <div>
-      <div className="kpi-label">{label}</div>
+    <div className={`kpi${accent ? ` kpi-${accent}` : ""}`}>
+      <div className="kpi-label">{label}{info && <Info text={info} />}</div>
       <div className="kpi-value n">{value}</div>
-      {sub != null && <div className={`kpi-sub n ${subClass}`}>{sub}</div>}
+      {sub != null && <div className={`kpi-sub ${subClass}`}>{sub}</div>}
+    </div>
+  );
+}
+
+/** Short facts under a page title, as chips instead of a sentence. */
+export function Meta({ items }: { items: (ReactNode | null | false | undefined)[] }) {
+  return (
+    <div className="meta">
+      {items.filter(Boolean).map((x, i) => <span key={i}>{x}</span>)}
     </div>
   );
 }
@@ -87,7 +107,7 @@ export function DivergingBar({ value, max, color }: { value: number; max: number
   const c = color ?? (value >= 0 ? "var(--good)" : "var(--bad)");
   return (
     <span style={{ position: "relative", display: "block", height: 14 }} aria-hidden="true">
-      <span style={{ position: "absolute", left: "50%", top: 0, bottom: 0, width: 1, background: "#C3CAD6" }} />
+      <span style={{ position: "absolute", left: "50%", top: 0, bottom: 0, width: 1, background: "var(--line-strong)" }} />
       <span
         style={{
           position: "absolute",

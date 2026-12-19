@@ -3,7 +3,7 @@ import { useState } from "react";
 import { post } from "../../api/client";
 import { useDecisionQuality, useJournal } from "../../api/hooks";
 import type { JournalEntry } from "../../api/types";
-import { ErrorBox, Loading, Panel, Seg } from "../../components/ui";
+import { ErrorBox, Loading, Panel, Seg, Info } from "../../components/ui";
 import { DECISION_LABEL, ReviewTag } from "../Compliance";
 import { HORIZON_LABEL, dateTime, pct, pp, ratio, tone } from "../../lib/format";
 
@@ -114,7 +114,7 @@ function Entry({ pid, e, owner }: { pid: string; e: JournalEntry; owner: boolean
           {e.compliance && e.compliance.decision !== "pending" && (
             <div style={{ marginTop: 6 }}><b>Compliance, {DECISION_LABEL[e.compliance.decision].toLowerCase()}.</b> {e.compliance.comment}</div>
           )}
-          {e.compliance?.decision === "pending" && <div style={{ marginTop: 6 }}>Waiting for a compliance decision.</div>}
+          {e.compliance?.decision === "pending" && <div style={{ marginTop: 6 }}>Compliance decision pending.</div>}
         </div>
       )}
       {e.notes.length > 0 && (
@@ -129,7 +129,7 @@ function Entry({ pid, e, owner }: { pid: string; e: JournalEntry; owner: boolean
       )}
       <div style={{ display: "flex", gap: 12, alignItems: "center", marginTop: 10 }}>
         <span className="small muted" title={e.hash} style={{ fontFamily: "ui-monospace, monospace" }}>Sealed {e.hash.slice(0, 12)}…</span>
-        {owner && !adding && <button type="button" className="linkbtn" style={{ color: "var(--accent)" }} onClick={() => setAdding(true)}>Add a follow-up note</button>}
+        {owner && !adding && <button type="button" className="linkbtn" style={{ color: "var(--accent)" }} onClick={() => setAdding(true)}>Add note</button>}
       </div>
       {adding && <NoteForm pid={pid} entry={e} onDone={() => setAdding(false)} />}
     </article>
@@ -143,14 +143,14 @@ function Quality({ pid }: { pid: string }) {
   const d = q.data;
   const levels = ["1", "2", "3", "4", "5"];
   return (
-    <Panel title="Decision quality" sub="Each decision against the benchmark from the day it was made to today or to its exit">
+    <Panel title="Decision quality" info="Each decision against the benchmark from the day it was made to today, or to its exit.">
       <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 12, marginTop: 14 }}>
         <div><div className="kpi-label">Decisions</div><div className="kpi-value n">{d.decisions}</div></div>
         <div><div className="kpi-label">Scored</div><div className="kpi-value n">{d.scored}</div></div>
         <div><div className="kpi-label">Overrides</div><div className="kpi-value n">{d.overrides}</div></div>
       </div>
       <table className="t" style={{ marginTop: 14 }}>
-        <thead><tr><th scope="col">Conviction</th><th scope="col">Decisions</th><th scope="col">Beat benchmark</th><th scope="col">Average excess</th></tr></thead>
+        <thead><tr><th scope="col">Conviction</th><th scope="col">Decisions</th><th scope="col">Hit rate</th><th scope="col">Avg excess</th></tr></thead>
         <tbody>
           {levels.map((l) => {
             const r = d.by_conviction[l];
@@ -166,8 +166,7 @@ function Quality({ pid }: { pid: string }) {
         </tbody>
       </table>
       <div className="small muted" style={{ marginTop: 10 }}>
-        Correlation between conviction and outcome: <b className="n">{ratio(d.conviction_correlation)}</b>.
-        Above zero means higher conviction calls have done better.
+        Conviction vs outcome <b className="n">{ratio(d.conviction_correlation)}</b> <Info text="Correlation between conviction and outcome. Above zero means higher-conviction calls have done better." />
       </div>
     </Panel>
   );
@@ -186,7 +185,7 @@ export function JournalTab({ pid, owner }: { pid: string; owner: boolean }) {
         <Panel
           flush
           title="Decision journal"
-          sub="Every order carries the reasoning behind it, written before the trade. Entries are hash-chained and cannot be changed."
+          info="Every order carries the reasoning behind it, written before the trade. Entries are hash-chained and cannot be changed."
           right={<Seg label="Side" value={side} onChange={setSide} options={[{ value: "all", label: "All" }, { value: "buy", label: "Buys" }, { value: "sell", label: "Sells" }]} />}
         >
           {q.isLoading ? (

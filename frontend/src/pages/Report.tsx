@@ -29,7 +29,7 @@ export function ReportPage() {
   return (
     <main className="page report">
       <div className="no-print" style={{ display: "flex", justifyContent: "space-between", gap: 8, marginBottom: 16 }}>
-        <Link className="btn" to={`/review/${cid}`}>Back to the leadership view</Link>
+        <Link className="btn" to={`/review/${cid}`}>← Leadership</Link>
         <button type="button" className="btn btn-primary" onClick={() => window.print()}>Print or save as PDF</button>
       </div>
       <article className="panel sheet">

@@ -1,7 +1,7 @@
 import { NavLink, useParams } from "react-router-dom";
 import { useOverview } from "../api/hooks";
 import type { Overview } from "../api/types";
-import { ErrorBox, Kpi, Loading } from "../components/ui";
+import { ErrorBox, Kpi, Loading, Meta } from "../components/ui";
 import { crore, date, dateTime, money, pct, pp, ratio, tone } from "../lib/format";
 import { HoldingsTab } from "./portfolio/Holdings";
 import { JournalTab } from "./portfolio/Journal";
@@ -12,9 +12,9 @@ import { OverviewTab } from "./portfolio/Overview";
 const TABS = [
   { id: "overview", label: "Overview" },
   { id: "holdings", label: "Holdings" },
-  { id: "liquidity", label: "Cash and liquidity" },
-  { id: "journal", label: "Decision journal" },
-  { id: "order", label: "Order ticket", ownerOnly: true },
+  { id: "liquidity", label: "Liquidity" },
+  { id: "journal", label: "Journal" },
+  { id: "order", label: "Trade", ownerOnly: true },
 ] as const;
 
 function Header({ o, pid, tab }: { o: Overview; pid: string; tab: string }) {
@@ -31,12 +31,10 @@ function Header({ o, pid, tab }: { o: Overview; pid: string; tab: string }) {
         <div style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-start", justifyContent: "space-between", gap: 16 }}>
           <div>
             <h1>{name}</h1>
-            <div className="muted" style={{ marginTop: 4, fontSize: 13 }}>
-              {o.portfolio.code} · {o.portfolio.display_name} · shadowing {o.portfolio.scheme.name} · NAV of {date(o.as_of)}
-            </div>
+            <Meta items={[o.portfolio.code, o.portfolio.display_name, `Shadowing ${o.portfolio.scheme.name}`, `NAV ${date(o.as_of)}`]} />
           </div>
           <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-            <span className="tag tag-warn">Paper money</span>
+            <span className="tag tag-warn">Paper</span>
             {!owner && <span className="tag tag-neutral">Read only</span>}
             {o.viewer.can_trade && (
               <NavLink to={`/p/${pid}/order`} className="btn btn-primary">
@@ -47,15 +45,16 @@ function Header({ o, pid, tab }: { o: Overview; pid: string; tab: string }) {
           </div>
         </div>
         <div className="kpis">
-          <Kpi label={`NAV, ${plan} plan`} value={money(nav, 4)} sub={`${pct(you["1D"], 2, true)} today`} subClass={tone(you["1D"])} />
-          <Kpi label="Return since start" value={pct(you.Start, 2, true)} sub={`Real fund ${pct(fund.Start, 2, true)}`} subClass="muted" />
-          <Kpi label="Ahead of the real fund" value={pp(gap, 2)} sub={rf ? `Information ratio ${ratio(rf.information_ratio)}` : undefined} subClass="muted" />
-          <Kpi label="Net assets" value={crore(o.net_assets, 0)} sub="Mirrors the real fund's flows" subClass="muted" />
-          <Kpi label="Tracking error" value={rf ? pct(rf.tracking_error, 1) : "—"} sub="Against the real fund, annualised" subClass="muted" />
+          <Kpi accent="brand" label={`NAV · ${plan}`} value={money(nav, 4)} sub={`${pct(you["1D"], 2, true)} today`} subClass={tone(you["1D"])} />
+          <Kpi label="Return" value={pct(you.Start, 2, true)} sub={`Fund ${pct(fund.Start, 2, true)}`} />
+          <Kpi accent={gap == null ? undefined : gap >= 0 ? "good" : "bad"} label="vs Real fund" value={pp(gap, 2)} subClass={tone(gap)} sub={rf ? `IR ${ratio(rf.information_ratio)}` : undefined} />
+          <Kpi label="AUM" value={crore(o.net_assets, 0)} info="Mirrors the real fund's daily subscriptions and redemptions." />
+          <Kpi label="Tracking error" value={rf ? pct(rf.tracking_error, 1) : "—"} sub="vs fund, p.a." />
           <Kpi
-            label="Investment limits"
-            value={o.limits.breach ? `${o.limits.breach} breached` : `${o.limits.total - o.limits.warn} of ${o.limits.total} clear`}
-            sub={o.limits.warn ? `${o.limits.warn} close to the limit` : "None close to the limit"}
+            accent={o.limits.breach ? "bad" : o.limits.warn ? "warn" : "good"}
+            label="Limits"
+            value={o.limits.breach ? `${o.limits.breach} breached` : `${o.limits.total - o.limits.warn}/${o.limits.total} clear`}
+            sub={o.limits.warn ? `${o.limits.warn} near limit` : "none near limit"}
             subClass={o.limits.breach ? "neg" : o.limits.warn ? "" : "pos"}
           />
         </div>
@@ -84,12 +83,12 @@ export function PortfolioPage() {
       <main className="page">
         {asks.length > 0 && (
           <div className="note note-warn" role="status" style={{ marginTop: 0, marginBottom: 16 }}>
-            <b>Compliance asks you to act on {asks.length === 1 ? "one item" : `${asks.length} items`}.</b>
+            <b>Compliance: {asks.length} action{asks.length === 1 ? "" : "s"} for you</b>
             <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>
               {asks.slice(0, 3).map((a) => (
                 <li key={`${a.kind}-${a.id}`}>
                   <b>{a.title}</b>: {a.comment} <span className="small">({dateTime(a.at)})</span>
-                  {a.kind === "override" && <> <NavLink to={`/p/${pid}/journal`}>Add a note to the journal</NavLink></>}
+                  {a.kind === "override" && <> <NavLink to={`/p/${pid}/journal`}>Reply in journal</NavLink></>}
                 </li>
               ))}
             </ul>

@@ -15,7 +15,7 @@ const value = (r: HoldingRow) => num(r.market_value ?? 0) + num(r.accrued ?? 0);
 const cap = (s?: string | null) => (s ? s[0]!.toUpperCase() + s.slice(1) : "—");
 
 function columns(bucket: string, compared: boolean): Col<HoldingRow>[] {
-  const name: Col<HoldingRow> = { key: "name", label: "Name", value: (r) => r.name ?? r.id, render: (r) => <span title={r.id}>{r.name ?? r.id}{r.stale && <span className="tag tag-warn" style={{ marginLeft: 6 }}>Stale price</span>}</span>, width: "26%" };
+  const name: Col<HoldingRow> = { key: "name", label: "Name", value: (r) => r.name ?? r.id, render: (r) => <span title={r.id}>{r.name ?? r.id}{r.stale && <span className="tag tag-warn" style={{ marginLeft: 6 }}>Stale</span>}</span>, width: "26%" };
   const mv: Col<HoldingRow> = { key: "mv", label: "₹ Cr", value, render: (r) => cr(value(r), 1) };
   const w: Col<HoldingRow> = { key: "w", label: "% NAV", value: (r) => r.weight, render: (r) => <b>{pct(r.weight, 2)}</b> };
   const fund: Col<HoldingRow>[] = compared
@@ -66,11 +66,11 @@ export function HoldingsTab({ pid }: { pid: string }) {
   return (
     <div className="grid">
       <aside className="panel s3" style={{ padding: 8, alignSelf: "start" }} aria-label="Asset classes">
-        <div className="small muted" style={{ padding: "8px 10px 6px" }}>Asset classes</div>
+        <div className="kpi-label" style={{ padding: "8px 10px 6px" }}>Asset classes</div>
         {present.map((b) => {
           const w = (groups[b] ?? []).reduce((a, r) => a + r.weight, 0);
           return (
-            <button key={b} type="button" aria-pressed={b === bucket} onClick={() => setBucket(b)} style={{ display: "block", width: "100%", textAlign: "left", border: "none", borderRadius: 8, padding: "10px", background: b === bucket ? "#EEF5FD" : "transparent", fontWeight: b === bucket ? 600 : 500, color: "var(--ink)" }}>
+            <button key={b} type="button" aria-pressed={b === bucket} onClick={() => setBucket(b)} style={{ display: "block", width: "100%", textAlign: "left", border: "none", borderRadius: 8, padding: "10px", background: b === bucket ? "var(--sel)" : "transparent", fontWeight: b === bucket ? 600 : 500, color: "var(--ink)" }}>
               <span style={{ display: "flex", justifyContent: "space-between", gap: 8 }}><span>{BUCKET_LABEL[b]}</span><span className="n">{pct(w, 1)}</span></span>
               <span style={{ display: "block", marginTop: 6, height: 4, borderRadius: 2, background: "var(--line-soft)", position: "relative" }}>
                 <span style={{ position: "absolute", inset: 0, width: `${Math.min(100, Math.abs(w) * 100)}%`, background: b === "derivatives" ? "var(--faint)" : "var(--you)", borderRadius: 2 }} />
@@ -80,17 +80,13 @@ export function HoldingsTab({ pid }: { pid: string }) {
         })}
       </aside>
       <Panel className="s9" flush>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: "8px 32px", padding: 16, borderBottom: "1px solid var(--line-soft)" }}>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "8px 32px", padding: "16px 18px", borderBottom: "1px solid var(--line-soft)" }}>
           <div><div className="kpi-label">Holdings</div><div className="n" style={{ fontSize: 17, fontWeight: 600 }}>{rows.length}</div></div>
           <div><div className="kpi-label">{bucket === "derivatives" ? "Net exposure" : "Value"}</div><div className="n" style={{ fontSize: 17, fontWeight: 600 }}>{bucket === "derivatives" ? cr(rows.reduce((a, r) => a + num(r.exposure ?? 0), 0), 1) : cr(total, 1)} Cr</div></div>
-          <div><div className="kpi-label">% of net assets</div><div className="n" style={{ fontSize: 17, fontWeight: 600 }}>{pct(weight, 1)}</div></div>
+          <div><div className="kpi-label">% NAV</div><div className="n" style={{ fontSize: 17, fontWeight: 600 }}>{pct(weight, 1)}</div></div>
           <div><div className="kpi-label">As of</div><div className="n" style={{ fontSize: 17, fontWeight: 600 }}>{date(q.data.as_of)}</div></div>
         </div>
         <SortTable rows={rows} cols={columns(bucket, q.data.compared)} rowKey={(r) => r.id} initial={{ key: "w", dir: -1 }} caption={`${BUCKET_LABEL[bucket]} holdings`} />
-        <div className="small muted" style={{ padding: "10px 16px 14px" }}>
-          {q.data.compared ? "Active weight is your weight minus the real fund's, in percentage points. " : ""}
-          Select a column heading to sort.
-        </div>
       </Panel>
     </div>
   );
