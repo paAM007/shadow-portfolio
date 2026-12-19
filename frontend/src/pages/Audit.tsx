@@ -1,36 +1,72 @@
 import { useQuery } from "@tanstack/react-query";
-import { Fragment, useState } from "react";
+import { Fragment, useState, type FormEvent } from "react";
 import { api, download } from "../api/client";
-import { useAudit } from "../api/hooks";
+import { useAudit, useAuditActions, type AuditFilter } from "../api/hooks";
 import { ErrorBox, Loading, Panel } from "../components/ui";
 import { dateTime, plain } from "../lib/format";
 
 interface VerifyOut { ok: boolean; checked: number; first_bad_seq: number | null; reason: string | null }
 
-const ACTIONS = [
-  "", "order.placed", "order.cancelled", "journal.note_added", "portfolio.day_closed", "market.loaded", "instruments.loaded", "calendar.holiday",
-  "cohort.created", "cohort.updated", "cohort.participant_added", "cohort.started", "user.created", "role.granted", "role.revoked",
-];
+/** Plain-English names for the recorded actions; anything new still shows its code. */
+export const ACTION_LABEL: Record<string, string> = {
+  "order.placed": "Order placed",
+  "order.cancelled": "Order cancelled",
+  "journal.note_added": "Journal note added",
+  "portfolio.day_closed": "Day closed",
+  "market.loaded": "Market data loaded",
+  "instruments.loaded": "Instruments loaded",
+  "calendar.holiday": "Holiday added",
+  "cohort.created": "Programme created",
+  "cohort.updated": "Programme changed",
+  "cohort.participant_added": "Participant added",
+  "cohort.started": "Programme started",
+  "user.created": "User created",
+  "user.signed_in": "Signed in",
+  "role.granted": "Role granted",
+  "role.revoked": "Role revoked",
+  "compliance.reviewed": "Compliance review",
+  "audit.exported": "Audit trail exported",
+  "results.exported": "Results exported",
+};
+const label = (a: string) => ACTION_LABEL[a] ?? a;
+
+const EMPTY: AuditFilter = { action: "", actor: "", portfolio: "", since: "", until: "" };
 
 export function AuditPage() {
   const [stack, setStack] = useState<number[]>([]);
-  const [action, setAction] = useState("");
+  const [draft, setDraft] = useState<AuditFilter>(EMPTY);
+  const [filter, setFilter] = useState<AuditFilter>(EMPTY);
   const [open, setOpen] = useState<number | null>(null);
   const [dlErr, setDlErr] = useState<unknown>(null);
   const before = stack[stack.length - 1];
-  const q = useAudit(before, action || undefined);
+  const q = useAudit(before, filter);
+  const actions = useAuditActions();
   const v = useQuery({ queryKey: ["audit", "verify"], queryFn: () => api<VerifyOut>("/audit/verify"), staleTime: 60_000 });
+  const filtered = Object.values(filter).some(Boolean);
+
+  const apply = (f: AuditFilter) => {
+    setFilter(f);
+    setStack([]);
+    setOpen(null);
+  };
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    apply(draft);
+  };
+  const set = (k: keyof AuditFilter) => (e: { target: { value: string } }) => setDraft((d) => ({ ...d, [k]: e.target.value }));
 
   return (
     <>
       <section className="head">
         <div className="head-in">
-          <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: 16, alignItems: "flex-start", paddingBottom: 18 }}>
+          <div className="head-row">
             <div>
               <h1>Audit trail</h1>
-              <div className="muted" style={{ marginTop: 4, fontSize: 13 }}>Every order, journal note, daily NAV close, data load and admin change, hash-chained and append-only.</div>
+              <div className="muted" style={{ marginTop: 4, fontSize: 13 }}>
+                Every sign-in, order, journal note, compliance decision, daily close, data load, export and admin change. Hash-chained and append-only: who, what and when are sealed with each record.
+              </div>
             </div>
-            <div style={{ display: "flex", gap: 8 }}>
+            <div className="no-print" style={{ display: "flex", gap: 8 }}>
               <button type="button" className="btn" onClick={() => void v.refetch()} disabled={v.isFetching}>{v.isFetching ? "Verifying" : "Verify again"}</button>
               <button type="button" className="btn btn-primary" onClick={() => { setDlErr(null); download("/audit/export.jsonl", "audit-chain.jsonl").catch(setDlErr); }}>Export chain</button>
             </div>
@@ -42,53 +78,82 @@ export function AuditPage() {
           <div className="s12">
             {v.error ? <ErrorBox error={v.error} /> : v.data ? (
               v.data.ok ? (
-                <div className="note note-good" role="status">
-                  <b>The chain is intact.</b> {plain(v.data.checked, 0)} events checked: each hash matches its content and links to the one before.
+                <div className="note note-good" role="status" style={{ marginTop: 0 }}>
+                  <b>The chain is intact.</b> {plain(v.data.checked, 0)} events checked: each record matches its hash, links to the one before, and says the same who, what and when it was sealed with.
                 </div>
               ) : (
-                <div className="note note-bad" role="alert">
-                  <b>The chain is broken at event {v.data.first_bad_seq}.</b> {v.data.reason} Treat everything from this event on as untrusted and escalate to compliance.
+                <div className="note note-bad" role="alert" style={{ marginTop: 0 }}>
+                  <b>The chain is broken at event {v.data.first_bad_seq}.</b> {v.data.reason} Treat everything from this event on as untrusted and escalate to the CISO and the compliance officer.
                 </div>
               )
             ) : null}
             {dlErr ? <ErrorBox error={dlErr} /> : null}
           </div>
-          <Panel
-            flush
-            className="s12"
-            title="Events"
-            sub="Newest first. Select an event to see its full record."
-            right={
-              <label className="label" style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                Action
-                <select className="field" style={{ marginTop: 0, width: 200 }} value={action} onChange={(e) => { setAction(e.target.value); setStack([]); setOpen(null); }}>
-                  {ACTIONS.map((a) => <option key={a} value={a}>{a || "All actions"}</option>)}
+          <Panel flush className="s12" title="Events" sub="Newest first. Select an event to see its full sealed record.">
+            <form className="filters" onSubmit={submit} aria-label="Filter events">
+              <label className="label">Person
+                <input className="field" value={draft.actor} onChange={set("actor")} placeholder="Name or sign-in id" />
+              </label>
+              <label className="label">Portfolio
+                <input className="field" value={draft.portfolio} onChange={set("portfolio")} placeholder="P-02" style={{ width: 110 }} />
+              </label>
+              <label className="label">Action
+                <select className="field" value={draft.action} onChange={set("action")}>
+                  <option value="">All actions</option>
+                  {(actions.data ?? []).map((a) => <option key={a} value={a}>{label(a)}</option>)}
                 </select>
               </label>
-            }
-          >
+              <label className="label">From
+                <input className="field" type="date" value={draft.since} onChange={set("since")} />
+              </label>
+              <label className="label">To
+                <input className="field" type="date" value={draft.until} onChange={set("until")} />
+              </label>
+              <div style={{ display: "flex", gap: 8, alignSelf: "flex-end" }}>
+                <button type="submit" className="btn btn-primary">Apply</button>
+                {filtered && <button type="button" className="btn" onClick={() => { setDraft(EMPTY); apply(EMPTY); }}>Clear</button>}
+              </div>
+            </form>
             {q.isLoading ? <div style={{ padding: 16 }}><Loading rows={1} /></div> : q.error || !q.data ? <div style={{ padding: 16 }}><ErrorBox error={q.error} /></div> : q.data.events.length === 0 ? (
-              <div className="empty">No events{action ? ` for ${action}` : ""}.</div>
+              <div className="empty">No events match{filtered ? " these filters" : ""}.</div>
             ) : (
               <div className="scroll-x">
-                <table className="t" style={{ minWidth: 900 }}>
-                  <thead><tr><th scope="col">#</th><th scope="col" style={{ textAlign: "left" }}>When</th><th scope="col" style={{ textAlign: "left" }}>Actor</th><th scope="col" style={{ textAlign: "left" }}>Action</th><th scope="col" style={{ textAlign: "left" }}>Entity</th><th scope="col" style={{ textAlign: "left" }}>From</th><th scope="col">Hash</th></tr></thead>
+                <table className="t" style={{ minWidth: 980 }}>
+                  <thead>
+                    <tr>
+                      <th scope="col">#</th>
+                      <th scope="col" className="l">When (IST)</th>
+                      <th scope="col" className="l">Who</th>
+                      <th scope="col" className="l">What</th>
+                      <th scope="col" className="l">Portfolio</th>
+                      <th scope="col" className="l">Record</th>
+                      <th scope="col" className="l">From</th>
+                      <th scope="col">Hash</th>
+                    </tr>
+                  </thead>
                   <tbody>
                     {q.data.events.map((e) => (
                       <Fragment key={e.seq}>
-                        <tr onClick={() => setOpen(open === e.seq ? null : e.seq)} style={{ cursor: "pointer" }} className={open === e.seq ? "sel" : undefined} aria-expanded={open === e.seq}>
-                          <th scope="row" className="n">{e.seq}</th>
+                        <tr className={open === e.seq ? "sel" : undefined}>
+                          <th scope="row" className="n">
+                            <button type="button" className="sortbtn" aria-expanded={open === e.seq} onClick={() => setOpen(open === e.seq ? null : e.seq)}>
+                              <span aria-hidden="true">{open === e.seq ? "▾" : "▸"}</span> {e.seq}
+                            </button>
+                          </th>
                           <td className="l n">{dateTime(e.at)}</td>
-                          <td className="l">{e.actor}</td>
-                          <td className="l"><code>{e.action}</code></td>
-                          <td className="l" style={{ maxWidth: 280, overflow: "hidden", textOverflow: "ellipsis" }} title={`${e.entity} ${e.entity_id}`}>{e.entity} <span className="muted">{e.entity_id}</span></td>
+                          <td className="l">{e.actor_name ?? <span className="muted">{e.actor.startsWith("system") ? "Daily batch (system)" : e.actor}</span>}</td>
+                          <td className="l">{label(e.action)}</td>
+                          <td className="l">{e.portfolio_code ?? <span className="muted">—</span>}</td>
+                          <td className="l muted" style={{ maxWidth: 240, overflow: "hidden", textOverflow: "ellipsis" }} title={`${e.entity} ${e.entity_id}`}>{e.entity} {e.entity_id}</td>
                           <td className="l muted">{e.ip ?? "—"}</td>
-                          <td className="n" style={{ fontFamily: "ui-monospace, monospace", fontSize: 12 }}>{e.hash.slice(0, 12)}…</td>
+                          <td className="n mono">{e.hash.slice(0, 12)}…</td>
                         </tr>
                         {open === e.seq && (
                           <tr>
-                            <td colSpan={7} style={{ background: "var(--panel-2)", textAlign: "left", whiteSpace: "normal" }}>
-                              <div className="small muted" style={{ fontFamily: "ui-monospace, monospace", wordBreak: "break-all" }}>hash {e.hash}<br />prev {e.prev_hash}</div>
+                            <td colSpan={8} style={{ background: "var(--panel-2)", textAlign: "left", whiteSpace: "normal" }}>
+                              <div className="small muted mono" style={{ wordBreak: "break-all" }}>
+                                action {e.action} · actor {e.actor}<br />hash {e.hash}<br />prev {e.prev_hash}
+                              </div>
                               <pre style={{ margin: "8px 0 0", fontSize: 12, whiteSpace: "pre-wrap", wordBreak: "break-word" }}>{JSON.stringify(e.payload, null, 2)}</pre>
                             </td>
                           </tr>
@@ -99,13 +164,13 @@ export function AuditPage() {
                 </table>
               </div>
             )}
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, padding: "12px 16px", borderTop: "1px solid var(--line)" }}>
+            <div className="pager">
               <button type="button" className="btn" disabled={stack.length === 0} onClick={() => { setStack((s) => s.slice(0, -1)); setOpen(null); }}>Newer</button>
               <button type="button" className="btn" disabled={!q.data?.next_before_seq} onClick={() => { const n = q.data?.next_before_seq; if (n) { setStack((s) => [...s, n]); setOpen(null); } }}>Older</button>
             </div>
           </Panel>
           <div className="s12 small muted">
-            To check the export independently: for each line, sha256(prev_hash + "|" + seq + "|" + payload_text) must equal hash, starting from 64 zeros.
+            To check the export independently: for each line, sha256(prev_hash + "|" + seq + "|" + payload_text) must equal hash, starting from 64 zeros. Each payload_text is the sealed record itself (who, what, when, from where, and the details), so it can be compared with any other copy.
           </div>
         </div>
       </main>

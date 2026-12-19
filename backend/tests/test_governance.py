@@ -190,7 +190,7 @@ def test_operations_status(client: TestClient) -> None:
     record_run(owner_session, "run-days", "failed", datetime.now(UTC), {}, "Flexi: stopped: prices not loaded")
     st = client.get("/api/v1/ops/status", headers=op).json()
     assert st["level"] == "error"
-    assert any("run-days run failed" in p["text"] for p in st["problems"])
+    assert any("last daily close failed" in p["text"] for p in st["problems"])
     record_run(owner_session, "run-days", "succeeded", datetime.now(UTC), {"processed": 0})
 
 

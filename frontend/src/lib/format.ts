@@ -67,6 +67,13 @@ export function plain(v: number | string | null | undefined, digits = 2, sign = 
   return signed(x, nf(digits).format(Math.abs(x)), sign);
 }
 
+/** A ratio such as Sharpe or an information ratio: "1.36", "−0.48" (a true minus, like every other figure). */
+export function ratio(v: number | string | null | undefined, digits = 2): string {
+  const x = num(v);
+  if (!Number.isFinite(x)) return "—";
+  return signed(x, nf(digits).format(Math.abs(x)), false);
+}
+
 export const tone = (v: number | null | undefined) =>
   v == null || !Number.isFinite(v) || Math.abs(v) < 1e-12 ? "" : v > 0 ? "pos" : "neg";
 

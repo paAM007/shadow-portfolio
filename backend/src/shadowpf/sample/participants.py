@@ -204,7 +204,7 @@ def quality(c: Ctx) -> list[Decision]:
                     iid,
                     _na_cr(c) * 0.012,
                     f"{c.name(iid)} is a {c.m.instruments[iid].sector.lower()} franchise compounding earnings "
-                    f"in the mid teens; a {dd:.0%} pullback in two weeks gives an entry below its three-year "
+                    f"in the mid teens; a {abs(dd):.0%} pullback in two weeks gives an entry below its three-year "
                     "average multiple.",
                     4,
                     Horizon.OVER_3Y,
@@ -226,7 +226,7 @@ def contrarian(c: Ctx) -> list[Decision]:
                     buy(
                         iid,
                         _na_cr(c) * 0.01,
-                        f"{c.name(iid)} has fallen {c.ret(iid, 60):.0%} in three months on what looks like a "
+                        f"{c.name(iid)} has fallen {abs(c.ret(iid, 60)):.0%} in three months on what looks like a "
                         "one-off quarter. Balance sheet is sound and it now trades at a discount to sector "
                         "peers; the market is extrapolating a temporary problem.",
                         3,
@@ -329,7 +329,7 @@ def cautious(c: Ctx) -> list[Decision]:
             buy(
                 iid,
                 _na_cr(c) * 0.012,
-                f"Market is {c.nifty_vs_dma(50):.0%} below its 50-day average; using "
+                f"Market is {abs(c.nifty_vs_dma(50)):.0%} below its 50-day average; using "
                 f"the correction to add {c.name(iid)}, a quality name that fell hardest.",
                 4,
                 Horizon.Y1_TO_3,
@@ -522,7 +522,7 @@ def hedger(c: Ctx) -> list[Decision]:
             Decision(
                 OrderRequest(fut, Side.SELL, quantity=D(lots * 65), purpose=DerivativePurpose.HEDGE),
                 JournalDraft(
-                    f"Nifty is {c.nifty_vs_dma(50):.1%} below its 50-day average and FII selling "
+                    f"Nifty is {abs(c.nifty_vs_dma(50)):.1%} below its 50-day average and FII selling "
                     "is persistent. Hedging 10% of equity with index futures.",
                     4,
                     Horizon.UNDER_3M,

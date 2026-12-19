@@ -4,7 +4,8 @@ import { post } from "../../api/client";
 import { useDecisionQuality, useJournal } from "../../api/hooks";
 import type { JournalEntry } from "../../api/types";
 import { ErrorBox, Loading, Panel, Seg } from "../../components/ui";
-import { HORIZON_LABEL, dateTime, pct, pp, tone } from "../../lib/format";
+import { DECISION_LABEL, ReviewTag } from "../Compliance";
+import { HORIZON_LABEL, dateTime, pct, pp, ratio, tone } from "../../lib/format";
 
 const PAGE = 20;
 const OUTCOME: Record<string, string> = {
@@ -84,6 +85,7 @@ function Entry({ pid, e, owner }: { pid: string; e: JournalEntry; owner: boolean
           <h3 style={{ margin: 0, fontSize: 15 }}>{e.summary}</h3>
           {st && <span className={`tag ${st.cls}`}>{st.label}</span>}
           {e.override_reason && <span className="tag tag-warn">House limit overridden</span>}
+          {e.override_reason && <ReviewTag brief={e.compliance} />}
         </div>
         <span className="small muted n">#{e.seq} · {dateTime(e.created_at)}</span>
       </div>
@@ -107,7 +109,13 @@ function Entry({ pid, e, owner }: { pid: string; e: JournalEntry; owner: boolean
         </div>
       </dl>
       {e.override_reason && (
-        <div className="note note-warn" style={{ marginTop: 12 }}><b>Override reason.</b> {e.override_reason}</div>
+        <div className="note note-warn" style={{ marginTop: 12 }}>
+          <b>Override reason.</b> {e.override_reason}
+          {e.compliance && e.compliance.decision !== "pending" && (
+            <div style={{ marginTop: 6 }}><b>Compliance, {DECISION_LABEL[e.compliance.decision].toLowerCase()}.</b> {e.compliance.comment}</div>
+          )}
+          {e.compliance?.decision === "pending" && <div style={{ marginTop: 6 }}>Waiting for a compliance decision.</div>}
+        </div>
       )}
       {e.notes.length > 0 && (
         <ol style={{ listStyle: "none", margin: "12px 0 0", padding: "0 0 0 14px", borderLeft: "2px solid var(--line)" }}>
@@ -158,7 +166,7 @@ function Quality({ pid }: { pid: string }) {
         </tbody>
       </table>
       <div className="small muted" style={{ marginTop: 10 }}>
-        Correlation between conviction and outcome: <b className="n">{Number.isFinite(d.conviction_correlation) ? d.conviction_correlation.toFixed(2) : "—"}</b>.
+        Correlation between conviction and outcome: <b className="n">{ratio(d.conviction_correlation)}</b>.
         Above zero means higher conviction calls have done better.
       </div>
     </Panel>

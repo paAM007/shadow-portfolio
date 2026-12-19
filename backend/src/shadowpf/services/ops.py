@@ -25,9 +25,11 @@ from shadowpf.db.models import (
     Scheme,
     TradingDay,
 )
+from shadowpf.domain.scheme import index_label
 
 IST = ZoneInfo("Asia/Kolkata")
 BATCH_KINDS = ("load-market", "run-days")
+RUN_LABELS = {"load-market": "market data load", "run-days": "daily close"}
 
 
 def record_run(
@@ -116,7 +118,7 @@ def status(s: Session, now: datetime, daily_at: str) -> dict[str, Any]:
             {
                 "id": sc.id,
                 "name": sc.name,
-                "benchmark": sc.benchmark,
+                "benchmark": index_label(sc.benchmark),
                 "last_nav": last_nav,
                 "last_benchmark": last_bench,
             }
@@ -125,7 +127,10 @@ def status(s: Session, now: datetime, daily_at: str) -> dict[str, Any]:
             problems.append({"severity": "warning", "text": f"{sc.name}: real fund NAV loaded only to {last_nav}."})
         if expected and (last_bench is None or last_bench < expected):
             problems.append(
-                {"severity": "warning", "text": f"{sc.name}: benchmark {sc.benchmark} loaded only to {last_bench}."}
+                {
+                    "severity": "warning",
+                    "text": f"{sc.name}: benchmark {index_label(sc.benchmark)} loaded only to {last_bench}.",
+                }
             )
 
     last_prices = s.scalar(select(func.max(PriceRow.on)))
@@ -178,7 +183,8 @@ def status(s: Session, now: datetime, daily_at: str) -> dict[str, Any]:
         last_by_kind.setdefault(r["kind"], r)
     for kind, r in last_by_kind.items():
         if r["status"] == "failed":
-            problems.append({"severity": "error", "text": f"The last {kind} run failed: {(r['error'] or '')[:200]}"})
+            label = RUN_LABELS.get(kind, kind)
+            problems.append({"severity": "error", "text": f"The last {label} failed: {(r['error'] or '')[:200]}"})
 
     level = "ok"
     if any(p["severity"] == "warning" for p in problems):

@@ -18,6 +18,26 @@ from .rules import RulePack
 
 RULEPACK_DIR = Path(__file__).resolve().parents[1] / "rulepacks"
 
+_INDEX_NAMES = {
+    "NIFTY50_TRI": "Nifty 50 TRI",
+    "NIFTY100_TRI": "Nifty 100 TRI",
+    "NIFTY200_TRI": "Nifty 200 TRI",
+    "NIFTY500_TRI": "Nifty 500 TRI",
+    "NIFTY_LARGEMIDCAP250_TRI": "Nifty LargeMidcap 250 TRI",
+    "NIFTY_MIDCAP150_TRI": "Nifty Midcap 150 TRI",
+    "NIFTY_SMALLCAP250_TRI": "Nifty Smallcap 250 TRI",
+    "BSE500_TRI": "BSE 500 TRI",
+    "BSE100_TRI": "BSE 100 TRI",
+}
+
+
+def index_label(key: str) -> str:
+    """A benchmark's name as people write it: "NIFTY500_TRI" -> "Nifty 500 TRI"."""
+    if key in _INDEX_NAMES:
+        return _INDEX_NAMES[key]
+    words = key.replace("_", " ").split()
+    return " ".join(w if w in {"TRI", "PRI", "BSE", "CRISIL"} else w.capitalize() for w in words) or key
+
 
 def load_rule_pack(ref: str | Path) -> RulePack:
     path = Path(ref)

@@ -1,9 +1,10 @@
 import { useMemo, useState } from "react";
 import { useLimits, useSeries } from "../../api/hooks";
-import type { Overview, RuleRow, Series } from "../../api/types";
+import type { Breach, Overview, RuleRow, Series } from "../../api/types";
 import { AXIS, EChart, TOOLTIP } from "../../components/EChart";
 import { DivergingBar, ErrorBox, Panel, Seg, Skeleton, StatusDot } from "../../components/ui";
 import { BUCKET_LABEL, cr, date, money, num, pct, pp } from "../../lib/format";
+import { ReviewTag } from "../Compliance";
 
 type Range = "1M" | "3M" | "6M" | "Start";
 const RANGE_DAYS: Record<Range, number | null> = { "1M": 31, "3M": 92, "6M": 183, Start: null };
@@ -41,8 +42,10 @@ function PerformanceChart({ s }: { s: Series }) {
       xAxis: { type: "category", data: x, boundaryGap: false, ...AXIS, splitLine: { show: false }, axisLabel: { ...AXIS.axisLabel, formatter: (v: string) => date(v, false), hideOverlap: true } },
       yAxis: { type: "value", ...AXIS, axisLabel: { ...AXIS.axisLabel, formatter: (v: number) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v)}%` }, scale: true },
       series: [
-        { type: "line", data: lo.map(p), stack: "gap", symbol: "none", lineStyle: { opacity: 0 }, silent: true, tooltip: { show: false } },
-        { type: "line", data: gap.map(p), stack: "gap", symbol: "none", lineStyle: { opacity: 0 }, areaStyle: { color: "rgba(37,125,224,.13)" }, silent: true },
+        // The band between you and the fund: an invisible base line at the lower of the two, plus the gap stacked on it.
+        // stackStrategy "all" stacks negative values too; the default only stacks same-sign values, which broke the band below zero.
+        { type: "line", data: lo.map(p), stack: "gap", stackStrategy: "all", symbol: "none", lineStyle: { opacity: 0 }, silent: true, tooltip: { show: false } },
+        { type: "line", data: gap.map(p), stack: "gap", stackStrategy: "all", symbol: "none", lineStyle: { opacity: 0 }, areaStyle: { color: "rgba(37,125,224,.13)" }, silent: true },
         { name: s.labels.benchmark, type: "line", data: bench.map(p), symbol: "none", lineStyle: { color: "#7D879B", width: 1.6, type: [4, 3] } },
         { name: "Real fund", type: "line", data: fund.map(p), symbol: "none", lineStyle: { color: "#E76624", width: 2 } },
         { name: "You", type: "line", data: you.map(p), symbol: "none", lineStyle: { color: "#257DE0", width: 2.4 } },
@@ -76,7 +79,7 @@ function AssetMix({ o }: { o: Overview }) {
     .filter((r) => Math.abs(r.you) > 1e-6 || (r.fund ?? 0) > 1e-6);
   const max = Math.max(0.01, ...rows.map((r) => Math.abs(r.you - (r.fund ?? r.you))));
   return (
-    <Panel className="s4" title="Asset mix" sub={o.fund_mix ? `% of net assets, against the real fund's published mix of ${date(o.fund_mix.as_of)}` : "% of net assets"}>
+    <Panel className="s4" title="Asset mix" sub={o.fund_mix ? `% of net assets. The real fund's mix is estimated for ${date(o.fund_mix.as_of)} from its ${o.fund_mix.disclosure ? `${date(o.fund_mix.disclosure)} ` : ""}portfolio disclosure, moved with market prices.` : "% of net assets"}>
       <table className="t" style={{ marginTop: 10 }}>
         <thead>
           <tr><th scope="col">Asset class</th><th scope="col">You</th>{o.fund_mix && <><th scope="col">Fund</th><th scope="col" style={{ width: "34%", textAlign: "center" }}>Under or over</th></>}</tr>
@@ -143,12 +146,36 @@ export function LimitRows({ rules, all }: { rules: RuleRow[]; all: boolean }) {
   );
 }
 
+function BreachList({ breaches }: { breaches: Breach[] }) {
+  const recent = breaches.filter((b) => !b.closed_on).concat(breaches.filter((b) => b.closed_on).slice(0, 3));
+  if (recent.length === 0) return null;
+  return (
+    <div style={{ borderTop: "1px solid var(--line)", padding: "12px 16px" }}>
+      <h3 style={{ fontSize: 13, margin: 0 }}>Breaches</h3>
+      {recent.map((b) => (
+        <div key={b.id} className="row" style={{ gridTemplateColumns: "minmax(0,1fr) auto", padding: "8px 0" }}>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontSize: 13, fontWeight: 500 }}>{b.rule_name}{b.subject ? <span className="muted"> · {b.subject}</span> : null}</div>
+            <div className="small muted">
+              Worst {pct(b.worst_value, 2)} against {pct(b.limit, 2)} · opened {date(b.opened_on)} · {b.closed_on ? `cured ${date(b.closed_on)}` : `cure by ${date(b.cure_by)}`}
+            </div>
+          </div>
+          <span style={{ display: "flex", gap: 6, flexWrap: "wrap", justifyContent: "flex-end" }}>
+            {!b.closed_on && <span className="tag tag-bad">Open</span>}
+            <ReviewTag brief={b.compliance} />
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function Limits({ pid }: { pid: string }) {
   const q = useLimits(pid);
   const [all, setAll] = useState(false);
   return (
     <Panel className="s7" flush title="Investment limits" sub="Checked before every order and at each NAV. The black tick marks the limit." right={q.data && <button type="button" className="btn" onClick={() => setAll(!all)}>{all ? "Show the closest 10" : `Show all ${q.data.rules.length}`}</button>}>
-      {q.error ? <ErrorBox error={q.error} /> : q.data ? <LimitRows rules={q.data.rules} all={all} /> : <Skeleton height={300} />}
+      {q.error ? <ErrorBox error={q.error} /> : q.data ? <><LimitRows rules={q.data.rules} all={all} /><BreachList breaches={q.data.breaches} /></> : <Skeleton height={300} />}
     </Panel>
   );
 }

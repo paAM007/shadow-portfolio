@@ -36,10 +36,9 @@ from shadowpf.db.models import (
 from shadowpf.domain.analytics import compute_metrics, turnover_ratio
 from shadowpf.domain.attribution import AttributionResult, DaySegments, link
 from shadowpf.domain.journal import DecisionOutcome, conviction_is_informative, hit_rate_by_conviction
+from shadowpf.domain.scheme import index_label
 
 from .compliance import reviews_for_portfolio
-
-BENCHMARK_LABEL = "Nifty 500 TRI"
 
 
 # ------------------------------------------------------------------------------------ helpers
@@ -251,7 +250,7 @@ def series(s: Session, p: Portfolio, cohort: Cohort, upto: date) -> dict[str, An
         "you": navs,
         "fund": real_nav_series(s, scheme.id, primary_plan(scheme), dates),
         "benchmark": index_series(s, scheme.benchmark, dates),
-        "labels": {"fund": scheme.name, "benchmark": BENCHMARK_LABEL},
+        "labels": {"fund": scheme.name, "benchmark": index_label(scheme.benchmark)},
     }
 
 
@@ -657,7 +656,7 @@ def leaderboard(s: Session, cohort: Cohort, upto: date, vs: str, rank_by: str = 
         "rank_by": rank_by if rank_by in RANK_KEYS else "return",
         "clearly_ahead": sum(1 for r in shadow if r["verdict"] == "ahead"),
         "clearly_behind": sum(1 for r in shadow if r["verdict"] == "behind"),
-        "comparison_label": BENCHMARK_LABEL if vs == "benchmark" else scheme.name,
+        "comparison_label": index_label(scheme.benchmark) if vs == "benchmark" else scheme.name,
         "rows": rows,
         "participants": len(shadow),
         "beating_comparison": sum(1 for r in shadow if r["excess_return"] > 0),
@@ -675,7 +674,7 @@ def cohort_series(s: Session, cohort: Cohort, upto: date) -> dict[str, Any]:
             dates_all = dates
         out["series"].append({"portfolio_id": p.id, "code": p.code, "kind": p.kind, "dates": dates, "nav": navs})
     out["benchmark"] = {"dates": dates_all, "level": index_series(s, scheme.benchmark, dates_all)}
-    out["labels"] = {"fund": scheme.name, "benchmark": BENCHMARK_LABEL}
+    out["labels"] = {"fund": scheme.name, "benchmark": index_label(scheme.benchmark)}
     return out
 
 

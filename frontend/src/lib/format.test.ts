@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cr, crore, date, pct, pp, rupees } from "./format";
+import { cr, crore, date, pct, pp, ratio, rupees } from "./format";
 
 describe("format", () => {
   it("formats percentages with a true minus and optional sign", () => {
@@ -12,6 +12,11 @@ describe("format", () => {
     expect(crore(253_000_000_000)).toBe("₹25,300.0 Cr");
     expect(cr(-1_234_567_890_000)).toBe("−1,23,456.8");
     expect(rupees(4_500_000)).toBe("₹45.00 lakh");
+  });
+  it("formats ratios with a true minus, never a hyphen", () => {
+    expect(ratio(-0.4812)).toBe("−0.48");
+    expect(ratio(1.3)).toBe("1.30");
+    expect(ratio(NaN)).toBe("—");
   });
   it("formats dates without time-zone drift", () => {
     expect(date("2026-12-17")).toBe("17 Dec 2026");

@@ -1,24 +1,26 @@
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { devSignIn, oidcSignIn } from "../api/auth";
 import type { PublicConfig } from "../api/types";
-import { Logo } from "../components/Shell";
+import { IDLE_FLAG, Logo } from "../components/Shell";
 import { ErrorBox } from "../components/ui";
 import { initials } from "../lib/format";
 
 interface DemoUser { subject: string; name: string; roles: string[]; style: string | null }
 
 const ROLE_TEXT: Record<string, string> = {
-  reviewer: "Leadership: sees every portfolio, the leaderboard and attribution",
-  compliance: "Compliance: audit trail, breaches and journal verification",
+  reviewer: "Leadership: league table, every portfolio, attribution and the board report",
+  compliance: "Compliance: reviews overrides and breaches, audit trail",
   admin: "Programme office: people, roles and programmes",
-  operator: "Platform operations",
+  operator: "Operations: daily batch and data feeds",
 };
 
 export function SignIn({ cfg }: { cfg: PublicConfig }) {
   const nav = useNavigate();
   const [err, setErr] = useState<unknown>(null);
+  const [idle] = useState(() => sessionStorage.getItem(IDLE_FLAG));
+  useEffect(() => sessionStorage.removeItem(IDLE_FLAG), []);
   const users = useQuery({
     queryKey: ["demo-users"],
     queryFn: async () => {
@@ -50,6 +52,7 @@ export function SignIn({ cfg }: { cfg: PublicConfig }) {
           <span style={{ fontWeight: 600, fontSize: 15 }}>Shadow Portfolio</span>
         </div>
         <h1 style={{ margin: 0, fontSize: 22, letterSpacing: "-0.02em" }}>Sign in</h1>
+        {idle && <div className="note note-info" role="status">You were signed out after {idle} minutes without activity. Sign in again to carry on.</div>}
         {cfg.auth_mode === "oidc" ? (
           <>
             <p className="muted">Use your company account.</p>

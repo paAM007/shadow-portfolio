@@ -2,7 +2,7 @@ import { NavLink, useParams } from "react-router-dom";
 import { useOverview } from "../api/hooks";
 import type { Overview } from "../api/types";
 import { ErrorBox, Kpi, Loading } from "../components/ui";
-import { crore, date, money, pct, pp, tone } from "../lib/format";
+import { crore, date, money, pct, pp, ratio, tone } from "../lib/format";
 import { HoldingsTab } from "./portfolio/Holdings";
 import { JournalTab } from "./portfolio/Journal";
 import { LiquidityTab } from "./portfolio/Liquidity";
@@ -49,7 +49,7 @@ function Header({ o, pid, tab }: { o: Overview; pid: string; tab: string }) {
         <div className="kpis">
           <Kpi label={`NAV, ${plan} plan`} value={money(nav, 4)} sub={`${pct(you["1D"], 2, true)} today`} subClass={tone(you["1D"])} />
           <Kpi label="Return since start" value={pct(you.Start, 2, true)} sub={`Real fund ${pct(fund.Start, 2, true)}`} subClass="muted" />
-          <Kpi label="Ahead of the real fund" value={pp(gap, 2)} sub={rf ? `Information ratio ${rf.information_ratio.toFixed(2)}` : undefined} subClass="muted" />
+          <Kpi label="Ahead of the real fund" value={pp(gap, 2)} sub={rf ? `Information ratio ${ratio(rf.information_ratio)}` : undefined} subClass="muted" />
           <Kpi label="Net assets" value={crore(o.net_assets, 0)} sub="Mirrors the real fund's flows" subClass="muted" />
           <Kpi label="Tracking error" value={rf ? pct(rf.tracking_error, 1) : "—"} sub="Against the real fund, annualised" subClass="muted" />
           <Kpi

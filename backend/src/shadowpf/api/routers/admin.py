@@ -17,6 +17,7 @@ from sqlalchemy.exc import IntegrityError
 
 from shadowpf.db.models import Cohort, Portfolio, RoleAssignment, Scheme, User
 from shadowpf.db.session import owner_session
+from shadowpf.domain.scheme import index_label
 from shadowpf.services.audit_log import audit
 from shadowpf.services.cycle import CycleError, start_cohort
 
@@ -118,7 +119,7 @@ def schemes(_: AdminDep) -> list[dict[str, Any]]:
     """Schemes loaded by the operator, that a programme can shadow."""
     with owner_session() as s:
         return [
-            {"id": sc.id, "name": sc.name, "benchmark": sc.benchmark}
+            {"id": sc.id, "name": sc.name, "benchmark": index_label(sc.benchmark)}
             for sc in s.scalars(select(Scheme).order_by(Scheme.name))
         ]
 

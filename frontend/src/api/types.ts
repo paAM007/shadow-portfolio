@@ -9,6 +9,7 @@ export interface PublicConfig {
   oidc: { issuer: string; client_id: string; audience: string } | null;
   version: string;
   environment: string;
+  idle_timeout_minutes?: number;
 }
 
 export interface CohortInfo {
@@ -62,6 +63,15 @@ export interface Breach {
   subject: string;
   code?: string;
   portfolio_id?: string;
+  compliance?: ReviewBrief | null;
+}
+
+export type Decision = "accepted" | "action_required" | "escalated";
+export interface ReviewBrief {
+  decision: Decision | "pending";
+  comment?: string;
+  at?: string;
+  reviewer?: string;
 }
 
 export interface PortfolioHead {
@@ -87,7 +97,7 @@ export interface Overview {
   liquid_assets: Money;
   limits: { total: number; breach: number; warn: number; open_breaches: Breach[] };
   stale_prices: string[];
-  fund_mix: { as_of: string; buckets: Record<string, number> } | null;
+  fund_mix: { as_of: string; buckets: Record<string, number>; disclosure: string | null } | null;
   viewer: { owner: boolean; can_trade: boolean };
 }
 
@@ -218,6 +228,7 @@ export interface JournalEntry {
   hash: string;
   since_entry: { instrument: number; benchmark: number; excess: number } | null;
   notes: { id: number; kind: string; text: string; outcome: string | null; created_at: string }[];
+  compliance: ReviewBrief | null;
 }
 
 export interface Journal {
@@ -290,15 +301,22 @@ export interface LeaderRow extends RiskSet {
   trading_costs: Money | null;
   expenses: Money | null;
   rank?: number;
+  verdict: Verdict | null;
 }
+
+export type Verdict = "ahead" | "behind" | "inconclusive" | "too_early";
+export type RankBy = "return" | "excess" | "information_ratio" | "sharpe";
 
 export interface Leaderboard {
   as_of: string | null;
   vs: "fund" | "benchmark";
+  rank_by: RankBy;
   comparison_label: string;
   rows: LeaderRow[];
   participants: number;
   beating_comparison: number;
+  clearly_ahead: number;
+  clearly_behind: number;
 }
 
 export interface Attribution {
@@ -338,4 +356,91 @@ export interface AuditEvent {
   payload: Record<string, unknown>;
   hash: string;
   prev_hash: string;
+  actor_name: string | null;
+  portfolio_code: string | null;
+}
+
+// ---------------------------------------------------------------- compliance
+export interface ReviewRecord {
+  id: number;
+  decision: Decision;
+  comment: string;
+  reviewer: string;
+  at: string;
+  history: { id: number; decision: Decision; comment: string; reviewer: string; at: string }[];
+}
+
+export interface ComplianceItem {
+  kind: "override" | "breach";
+  id: string;
+  portfolio_id: string;
+  code: string;
+  participant: string | null;
+  on: string;
+  title: string;
+  detail: string;
+  thesis?: string;
+  order_status?: string | null;
+  rules?: { name: string; limit: string; direction: string; before: string; after: string; subject: string }[];
+  worst_value?: number;
+  limit?: number;
+  severity?: "hard" | "soft";
+  cure_by?: string;
+  closed_on?: string | null;
+  overdue: boolean;
+  open: boolean;
+  review: ReviewRecord | null;
+}
+
+export interface ComplianceQueue {
+  as_of: string;
+  items: ComplianceItem[];
+  counts: {
+    pending: number;
+    pending_overrides: number;
+    pending_breaches: number;
+    action_required: number;
+    escalated: number;
+    overdue_breaches: number;
+    total: number;
+  };
+}
+
+// ---------------------------------------------------------------- operations
+export interface OpsStatus {
+  checked_at: string;
+  level: "ok" | "warning" | "error";
+  expected_through: string | null;
+  daily_at: string;
+  problems: { severity: "warning" | "error"; text: string }[];
+  cohorts: { id: string; name: string; status: string; last_run_date: string | null; end_date: string; sessions_behind: number }[];
+  schemes: { id: string; name: string; benchmark: string; last_nav: string | null; last_benchmark: string | null }[];
+  data: { last_prices: string | null; last_fx: string | null; calendar_end: string | null };
+  unclassified_equities: number;
+  runs: { id: number; kind: string; status: string; started_at: string; finished_at: string | null; detail: Record<string, unknown>; error: string | null }[];
+}
+
+// ---------------------------------------------------------------- administration
+export interface AdminUser {
+  id: string;
+  subject: string;
+  name: string;
+  email: string | null;
+  roles: Role[];
+  last_seen_at: string | null;
+}
+
+export interface AdminCohort extends CohortInfo {
+  start_mode: "copy" | "cash";
+  participants: number;
+}
+
+export interface AdminCohortDetail extends AdminCohort {
+  portfolios: { id: string; code: string; display_name: string; user_id: string; name: string; email: string | null; last_seen_at: string | null }[];
+}
+
+export interface SchemeInfo {
+  id: string;
+  name: string;
+  benchmark: string;
 }
