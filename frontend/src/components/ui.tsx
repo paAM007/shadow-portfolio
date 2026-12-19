@@ -71,7 +71,7 @@ export function Skeleton({ height = 200 }: { height?: number }) {
 
 export function Loading({ rows = 2 }: { rows?: number }) {
   return (
-    <div className="grid" aria-busy="true" aria-label="Loading">
+    <div className="grid" role="status" aria-busy="true" aria-label="Loading">
       {Array.from({ length: rows }, (_, i) => (
         <div key={i} className={i % 2 ? "s5" : "s7"}>
           <Skeleton height={280} />
