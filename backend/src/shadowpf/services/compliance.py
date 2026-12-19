@@ -67,8 +67,11 @@ def _overridden_rules(pre_trade: dict[str, Any] | None) -> list[dict[str, Any]]:
     ]
 
 
-def queue(s: Session, cohort_id: uuid.UUID, upto: date) -> dict[str, Any]:
-    """Everything compliance should look at in a cohort, newest first, with the latest review of each."""
+def queue(s: Session, cohort_id: uuid.UUID, upto: date, sla_days: int = 5) -> dict[str, Any]:
+    """Everything compliance should look at in a cohort, newest first, with the latest review of each.
+
+    An item still without a decision ``sla_days`` after it happened is flagged as late.
+    """
     portfolios = {
         p.id: p
         for p in s.scalars(select(Portfolio).where(Portfolio.cohort_id == cohort_id, Portfolio.kind == "shadow"))
@@ -139,15 +142,20 @@ def queue(s: Session, cohort_id: uuid.UUID, upto: date) -> dict[str, Any]:
                 "review": rev,
             }
         )
+    for i in items:
+        i["waiting_days"] = (upto - i["on"]).days if i["review"] is None else None
+        i["late"] = i["waiting_days"] is not None and i["waiting_days"] > sla_days
     items.sort(key=lambda i: (i["on"], i["kind"]), reverse=True)
     pending = [i for i in items if i["review"] is None]
     return {
         "as_of": upto,
+        "sla_days": sla_days,
         "items": items,
         "counts": {
             "pending": len(pending),
             "pending_overrides": sum(1 for i in pending if i["kind"] == "override"),
             "pending_breaches": sum(1 for i in pending if i["kind"] == "breach"),
+            "late": sum(1 for i in pending if i["late"]),
             "action_required": sum(1 for i in items if i["review"] and i["review"]["decision"] == "action_required"),
             "escalated": sum(1 for i in items if i["review"] and i["review"]["decision"] == "escalated"),
             "overdue_breaches": sum(1 for i in items if i["kind"] == "breach" and i["overdue"]),

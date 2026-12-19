@@ -32,6 +32,22 @@ BATCH_KINDS = ("load-market", "run-days")
 RUN_LABELS = {"load-market": "market data load", "run-days": "daily close"}
 
 
+def send_alert(url: str, text: str, post: Callable[..., Any] | None = None) -> bool:
+    """Post a one-line alert to a chat webhook. Never raises; returns whether it was accepted."""
+    if not url:
+        return False
+    try:
+        import httpx
+
+        r = (post or httpx.post)(url, json={"text": text}, timeout=10)
+        return 200 <= int(r.status_code) < 300
+    except Exception:
+        import logging
+
+        logging.getLogger("shadowpf.ops").exception("could not send the alert")
+        return False
+
+
 def record_run(
     session_factory: Callable[[], Any],
     kind: str,
@@ -39,8 +55,13 @@ def record_run(
     started: datetime,
     detail: dict[str, Any],
     error: str | None = None,
+    alert_url: str = "",
 ) -> None:
-    """Write one finished batch run. Never raises: the batch's own outcome matters more than this record."""
+    """Write one finished batch run, and alert on failure. Never raises: the batch's own outcome matters more."""
+    if status == "failed":
+        label = RUN_LABELS.get(kind, kind)
+        when = started.astimezone(IST).strftime("%d %b %Y %H:%M IST")
+        send_alert(alert_url, f"Shadow Portfolio: the {label} started {when} failed. {(error or '')[:500]}".strip())
     try:
         with session_factory() as s:
             s.add(

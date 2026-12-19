@@ -95,6 +95,8 @@ Changing to a different feed is a configuration change only: set `SHADOWPF_MARKE
 
 `GET /api/v1/ops/status` (operations, admin, compliance and leadership roles) reports `ok`, `warning` or `error` with the reasons: a failed or late batch, prices, NAVs or the benchmark not loaded for the last trading day, a programme behind the calendar, or a calendar about to run out. Point your monitoring at it, or watch the Operations view. The daily batch time is `SHADOWPF_DAILY_AT` (19:30 IST by default).
 
+To be told at once when a market data load or a daily close fails, set `SHADOWPF_ALERT_WEBHOOK_URL` to a Teams, Slack or Google Chat incoming webhook (https only). The message names the run, when it started and the error.
+
 ## Backups
 
 Everything is in PostgreSQL. For example:

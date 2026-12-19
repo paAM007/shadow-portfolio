@@ -87,6 +87,9 @@ function Item({ item, canDecide }: { item: ComplianceItem; canDecide: boolean })
             </span>
             <ReviewTag brief={brief} />
             {item.overdue && <span className="tag tag-bad">Past its cure date</span>}
+            {item.waiting_days != null && item.waiting_days > 0 && (
+              <span className={`tag ${item.late ? "tag-bad" : "tag-neutral"}`}>Waiting {item.waiting_days} day{item.waiting_days === 1 ? "" : "s"}{item.late ? ", late" : ""}</span>
+            )}
             {item.kind === "breach" && !item.open && <span className="tag tag-neutral">Cured {date(item.closed_on)}</span>}
           </div>
           <div style={{ fontWeight: 600, marginTop: 6 }}>{item.title}</div>
@@ -150,7 +153,7 @@ export function CompliancePage() {
   const items = useMemo(() => (q.data?.items ?? []).filter((i) => {
     if (kind !== "all" && i.kind !== kind) return false;
     if (show === "pending") return !i.review;
-    if (show === "followup") return i.overdue || (!!i.review && i.review.decision !== "accepted");
+    if (show === "followup") return i.overdue || i.late || (!!i.review && i.review.decision !== "accepted");
     return true;
   }), [q.data, show, kind]);
 
@@ -167,6 +170,7 @@ export function CompliancePage() {
           </div>
           <div className="kpis" style={{ paddingBottom: 18 }}>
             <Kpi label="Awaiting a decision" value={c.pending} sub={`${c.pending_overrides} override${c.pending_overrides === 1 ? "" : "s"}, ${c.pending_breaches} breach${c.pending_breaches === 1 ? "" : "es"}`} />
+            <Kpi label={`Waiting over ${q.data.sla_days} days`} value={c.late} subClass={c.late ? "neg" : "pos"} sub={c.late ? "past the review deadline" : "all within the deadline"} />
             <Kpi label="Action required" value={c.action_required} sub="sent back to the fund manager" />
             <Kpi label="Escalated" value={c.escalated} subClass={c.escalated ? "neg" : ""} sub="to the CIO or the risk committee" />
             <Kpi label="Breaches past cure date" value={c.overdue_breaches} subClass={c.overdue_breaches ? "neg" : "pos"} sub={c.overdue_breaches ? "need follow-up" : "none"} />

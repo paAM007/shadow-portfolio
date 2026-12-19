@@ -117,6 +117,10 @@ def test_compliance_queue_and_review(client: TestClient, seeded: dict[str, uuid.
     cid = _cohort_id(client, cio)
     q = client.get(f"/api/v1/cohorts/{cid}/compliance", headers=comp).json()
     assert q["counts"]["total"] == len(q["items"]) > 0
+    for i in q["items"]:  # unreviewed items count their days waiting, and are late past the deadline
+        assert (i["waiting_days"] is None) == (i["review"] is not None)
+        assert i["late"] == (i["waiting_days"] is not None and i["waiting_days"] > q["sla_days"])
+    assert q["counts"]["late"] == sum(1 for i in q["items"] if i["late"])
     item = next(i for i in q["items"] if i["review"] is None) if q["counts"]["pending"] else q["items"][0]
 
     body = {"kind": item["kind"], "subject_id": item["id"], "decision": "action_required", "comment": "Too short"}
@@ -249,6 +253,34 @@ def test_active_share_is_half_the_absolute_weight_difference() -> None:
     assert active_share([{"id": "A", "w": "0.5"}, {"id": "B", "w": "0.5"}], fund) == 0
     assert active_share([{"id": "C", "w": "1"}], fund) == 1
     assert abs(active_share([{"id": "A", "w": "0.7"}, {"id": "C", "w": "0.3"}], fund) - 0.5) < 1e-12
+
+
+def test_failed_runs_post_an_alert_and_never_raise() -> None:
+    from shadowpf.services.ops import send_alert
+
+    sent: list[dict[str, object]] = []
+
+    class Ok:
+        status_code = 200
+
+    def post(url: str, json: dict[str, object], timeout: float) -> Ok:
+        sent.append({"url": url, **json})
+        return Ok()
+
+    def broken(*_: object, **__: object) -> Ok:
+        raise OSError("network down")
+
+    assert send_alert("https://chat.example/hook", "the daily close failed", post) is True
+    assert sent == [{"url": "https://chat.example/hook", "text": "the daily close failed"}]
+    assert send_alert("", "nothing configured", post) is False and len(sent) == 1
+    assert send_alert("https://chat.example/hook", "x", broken) is False
+
+
+def test_alert_webhook_must_be_https() -> None:
+    from shadowpf.core.settings import Settings
+
+    with pytest.raises(ValueError, match="https"):
+        Settings(alert_webhook_url="http://chat.example/hook", dev_secret="x" * 32)
 
 
 # ------------------------------------------------------------------------------------ admin

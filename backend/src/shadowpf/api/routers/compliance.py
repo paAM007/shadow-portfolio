@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
+from shadowpf.core.settings import get_settings
 from shadowpf.db.models import AuditEvent, Cohort, Portfolio, User
 from shadowpf.services import compliance as review_service
 from shadowpf.services.audit_log import audit, verify
@@ -167,7 +168,7 @@ def compliance_queue(cohort_id: uuid.UUID, s: DbDep, principal: PrincipalDep) ->
     upto = review_cutoff(c, principal, date.today())
     if upto is None:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Results for this programme are not visible yet.")
-    return review_service.queue(s, c.id, upto)
+    return review_service.queue(s, c.id, upto, get_settings().review_sla_days)
 
 
 class ReviewIn(BaseModel):

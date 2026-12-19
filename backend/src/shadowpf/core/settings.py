@@ -53,6 +53,10 @@ class Settings(BaseSettings):
     idle_timeout_minutes: int = Field(default=15, ge=1, le=480)
     # When the daily batch runs (24h, India time); the operations screen expects results after it.
     daily_at: str = Field(default="19:30", pattern=r"^\d{1,2}:\d{2}$")
+    # Where to post when a batch run fails: a Teams, Slack or Google Chat incoming webhook (JSON {"text": ...}).
+    alert_webhook_url: SecretStr = SecretStr("")
+    # Days an override or breach may wait for a compliance decision before it is flagged as late.
+    review_sla_days: int = Field(default=5, ge=1, le=60)
 
     @model_validator(mode="after")
     def _safe_defaults(self) -> Settings:
@@ -61,6 +65,9 @@ class Settings(BaseSettings):
                 raise ValueError("SHADOWPF_AUTH_MODE=dev is not allowed in production; configure OIDC.")
             if "localhost" in self.oidc_issuer:
                 raise ValueError("Set SHADOWPF_OIDC_ISSUER to your identity provider in production.")
+        hook = self.alert_webhook_url.get_secret_value()
+        if hook and not hook.startswith("https://"):
+            raise ValueError("SHADOWPF_ALERT_WEBHOOK_URL must be an https:// URL.")
         if self.auth_mode is AuthMode.DEV and len(self.dev_secret.get_secret_value()) < 32:
             raise ValueError("SHADOWPF_DEV_SECRET must be at least 32 characters when auth_mode=dev.")
         return self

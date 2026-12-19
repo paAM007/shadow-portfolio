@@ -82,6 +82,7 @@ def cmd_create_admin(a: argparse.Namespace) -> int:
 
 
 def cmd_run_days(a: argparse.Namespace) -> int:
+    from shadowpf.core.settings import get_settings
     from shadowpf.db.models import Cohort, TradingDay
     from shadowpf.db.session import owner_session
     from shadowpf.services.cycle import CycleError, run_cohort_day
@@ -134,6 +135,7 @@ def cmd_run_days(a: argparse.Namespace) -> int:
         started,
         {"processed": len(processed), "days": processed[-20:], "until": until.isoformat() if until else None},
         "; ".join(errors) or None,
+        get_settings().alert_webhook_url.get_secret_value(),
     )
     return 1 if failures else 0
 
@@ -336,6 +338,7 @@ def cmd_load_market(a: argparse.Namespace) -> int:
         started,
         {"source": settings.market_data_adapter, "days": loaded[-20:], "problems": problems[-20:]},
         ("; ".join(problems) or None) if status else None,
+        settings.alert_webhook_url.get_secret_value(),
     )
     return status
 

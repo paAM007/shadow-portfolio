@@ -395,15 +395,19 @@ export interface ComplianceItem {
   overdue: boolean;
   open: boolean;
   review: ReviewRecord | null;
+  waiting_days: number | null;
+  late: boolean;
 }
 
 export interface ComplianceQueue {
   as_of: string;
+  sla_days: number;
   items: ComplianceItem[];
   counts: {
     pending: number;
     pending_overrides: number;
     pending_breaches: number;
+    late: number;
     action_required: number;
     escalated: number;
     overdue_breaches: number;
