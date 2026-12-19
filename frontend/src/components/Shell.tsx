@@ -108,6 +108,11 @@ function Freshness({ m }: { m: Me }) {
   );
 }
 
+/** On a phone the sections scroll sideways: keep the current one in view. */
+function scrollIntoNav(el: HTMLAnchorElement | null) {
+  if (el && window.matchMedia("(max-width: 760px)").matches) el.scrollIntoView({ block: "nearest", inline: "center" });
+}
+
 export function Shell({ cfg }: { cfg: PublicConfig }) {
   const me = useMe();
   const nav = useNavigate();
@@ -172,10 +177,10 @@ export function Shell({ cfg }: { cfg: PublicConfig }) {
             <div key={gi} className={`nav-group${gi === groups.length - 1 ? " nav-help" : ""}`} role="group" aria-label={g.title}>
               {g.title && <div className="nav-h">{g.title}</div>}
               {g.items.map((i) => (
-                <button key={i.key + i.to} type="button" aria-current={i.on ? "page" : undefined} onClick={() => nav(i.to)}>
+                <Link key={i.key + i.to} to={i.to} aria-current={i.on ? "page" : undefined} title={i.label} ref={i.on ? scrollIntoNav : undefined}>
                   <NavIcon k={i.key} />
                   <span>{i.label}</span>
-                </button>
+                </Link>
               ))}
             </div>
           ))}

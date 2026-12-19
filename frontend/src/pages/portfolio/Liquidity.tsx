@@ -67,7 +67,7 @@ export function LiquidityTab({ pid, o }: { pid: string; o: Overview }) {
     <div className="grid">
       <Panel className="s7" title="Liquidity ladder, T to T+3" sub={`₹ Cr, dashed line = 3% floor (₹${plain(num(d.net_assets) * floorPct / 1e7, 0)} Cr)`} info="Cash and money market (TREPS, T-bills, CP, CD) after known settlements of trades, unit flows, coupons and maturities.">
         <EChart option={ladderOpt} height={250} label={`Liquid assets over the next four sessions, against a floor of ${crore(na * floorPct, 0)}`} />
-        <div style={{ margin: "12px -18px -18px" }}>
+        <div className="scroll-x" style={{ margin: "12px -18px -18px" }}>
           <table className="t">
             <thead><tr><th scope="col">Day</th><th scope="col">Opening</th><th scope="col">Unit flows</th><th scope="col">Trades</th><th scope="col">Income</th><th scope="col">Closing</th></tr></thead>
             <tbody>

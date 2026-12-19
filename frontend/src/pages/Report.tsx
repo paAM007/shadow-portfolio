@@ -58,7 +58,7 @@ export function ReportPage() {
       <article className="panel sheet">
         <header style={{ borderBottom: "2px solid var(--ink)", paddingBottom: 12 }}>
           <div className="small muted">Shadow portfolio programme, report to the board and investment committee, confidential</div>
-          <h1 style={{ margin: "6px 0 2px", fontSize: 24, letterSpacing: "-0.02em" }}>{cohort?.name ?? "Programme report"}</h1>
+          <h1 style={{ margin: "6px 0 2px", fontSize: 24, letterSpacing: "-0.02em" }}>{cohort?.name.replace(/(\d)-(\d)/g, "$1\u2011$2") ?? "Programme report"}</h1>
           <div className="muted small">
             {cohort ? `${date(cohort.start_date)} to ${date(cohort.end_date)}` : ""}, results to {date(d.as_of)} ({plain(sessions, 0)} trading sessions), prepared {dateTime(new Date().toISOString())} for {me.data?.name}
           </div>
