@@ -94,6 +94,7 @@ class SeedResult:
 def reset_database(s: Session) -> None:
     """Drop all data (keeps the schema). Used only for the demo database."""
     tables = [
+        "ai_summaries",
         "compliance_reviews",
         "journal_notes",
         "fills",

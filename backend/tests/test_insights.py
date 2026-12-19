@@ -268,6 +268,26 @@ def test_others_cannot_summarise_a_managers_journal(
     assert not ai.prompts
 
 
+def test_the_last_summary_is_kept_and_shown_only_to_the_right_people(
+    client: TestClient, seeded: dict[str, uuid.UUID], ai: FakeProvider
+) -> None:
+    url = f"/api/v1/portfolios/{seeded['P-05']}/insights"
+    manager, cio = login(client, "demo:p-05"), login(client, "demo:cio")
+    assert client.get(url, headers=cio).json() is None
+
+    mine = client.post(url, headers=manager).json()
+    assert mine["by"] == "you" and mine["created_at"]
+    seen = client.get(url, headers=cio).json()
+    assert seen["text"] == mine["text"] and seen["by"] not in (None, "you")  # leadership sees who asked
+
+    client.post(url, headers=cio)
+    assert client.get(url, headers=cio).json()["by"] == "you"
+    # The manager still sees their own summary: they do not learn when leadership looked at them.
+    assert client.get(url, headers=manager).json()["by"] == "you"
+    assert client.get(url, headers=login(client, "demo:p-03")).status_code == 404
+    assert client.get(url).status_code == 401
+
+
 def test_summaries_are_rate_limited(
     client: TestClient, seeded: dict[str, uuid.UUID], ai: FakeProvider, monkeypatch: pytest.MonkeyPatch
 ) -> None:

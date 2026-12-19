@@ -146,6 +146,8 @@ Any of these providers can write the summary. The admin picks one, the model, an
 
 The summary is written from the journal alone: theses, conviction, horizons, exit triggers, overrides, follow-up notes and how each decision has done against the index. Nothing else leaves the platform, and only the journal of a portfolio the person may already see. The journal is passed as data the model is told never to follow as instructions, and the answer is shown as plain text, never as HTML. Each request is written to the audit log, and each person may ask for 20 an hour (`SHADOWPF_AI_REQUESTS_PER_HOUR`). The programme office does not see results, so it cannot ask for summaries either.
 
+Each summary is kept, append-only, so the next reader sees the latest one at once and asks for a new one only when the journal has moved on. Leadership and compliance see the latest summary of a manager, with who asked for it and when, but never one written from results past their own cut-off. A manager sees only the summaries they asked for, so they do not learn when leadership looked at them.
+
 The provider, model, endpoint and key are kept together in the vault (`secret/shadowpf/ai`), never in the database. Without a vault, set `SHADOWPF_AI_PROVIDER`, `SHADOWPF_AI_MODEL`, `SHADOWPF_AI_BASE_URL` and the key as the secret file `ai_api_key`.
 
 ## Market data

@@ -20,6 +20,9 @@ export interface AiSummary {
   entries: number;
   total_entries: number;
   as_of: string;
+  created_at: string;
+  /** "you", the name of whoever asked for it, or null when that person is hidden from you */
+  by: string | null;
 }
 
 export interface AiProviderInfo {

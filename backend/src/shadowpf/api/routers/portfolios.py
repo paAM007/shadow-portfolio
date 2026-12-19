@@ -9,10 +9,11 @@ from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field, model_validator
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from shadowpf.core.settings import get_settings
-from shadowpf.db.models import Cohort, Portfolio, User
+from shadowpf.db.models import AiSummaryRecord, Cohort, Portfolio, User
 from shadowpf.domain.costs import Side
 from shadowpf.domain.instruments import DerivativePurpose
 from shadowpf.domain.journal import Horizon, JournalDraft, Outcome
@@ -253,14 +254,47 @@ def add_note(
 
 
 # ------------------------------------------------------------------------------------ AI summary
-@router.post("/{portfolio_id}/insights")
-def ai_summary(portfolio_id: uuid.UUID, request: Request, s: DbDep, principal: PrincipalDep) -> dict[str, Any]:
-    """An AI summary of the manager's reasoning, from their journal. For the manager, leadership and compliance."""
+def _summary_reader(s: Session, principal: Principal, portfolio_id: uuid.UUID) -> Access:
     a = access(s, principal, portfolio_id)
     if a.p.kind != "shadow":
         raise HTTPException(status.HTTP_409_CONFLICT, "Only a manager's portfolio has a decision journal.")
     if not (a.owner or principal.has("reviewer", "compliance")):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Your role does not allow this.")
+    return a
+
+
+def _summary_out(s: Session, principal: Principal, r: AiSummaryRecord) -> dict[str, Any]:
+    by = s.get(User, r.requested_by)  # row-level security hides other people from a manager
+    return {
+        "text": r.text,
+        "model": r.model,
+        "entries": r.entries,
+        "total_entries": r.total_entries,
+        "as_of": r.as_of,
+        "created_at": r.created_at,
+        "by": "you" if r.requested_by == principal.user_id else (by.name if by else None),
+    }
+
+
+@router.get("/{portfolio_id}/insights")
+def latest_ai_summary(portfolio_id: uuid.UUID, s: DbDep, principal: PrincipalDep) -> dict[str, Any] | None:
+    """The latest kept summary this person may read, or null.
+
+    Leadership sees nothing written from results past their cut-off; a manager sees only summaries they
+    asked for, so they do not learn when leadership looked at them.
+    """
+    a = _summary_reader(s, principal, portfolio_id)
+    q = select(AiSummaryRecord).where(AiSummaryRecord.portfolio_id == a.p.id, AiSummaryRecord.as_of <= a.upto)
+    if not principal.has("reviewer", "compliance"):
+        q = q.where(AiSummaryRecord.requested_by == principal.user_id)
+    r = s.scalars(q.order_by(AiSummaryRecord.created_at.desc(), AiSummaryRecord.id.desc()).limit(1)).first()
+    return _summary_out(s, principal, r) if r else None
+
+
+@router.post("/{portfolio_id}/insights")
+def ai_summary(portfolio_id: uuid.UUID, request: Request, s: DbDep, principal: PrincipalDep) -> dict[str, Any]:
+    """An AI summary of the manager's reasoning, from their journal. For the manager, leadership and compliance."""
+    a = _summary_reader(s, principal, portfolio_id)
     owner = s.get(User, a.p.owner_id) if a.p.owner_id else None
     try:
         out = insights.summarise(
@@ -268,19 +302,25 @@ def ai_summary(portfolio_id: uuid.UUID, request: Request, s: DbDep, principal: P
         )
     except insights.InsightsError as exc:
         raise HTTPException(exc.status, str(exc)) from None
+    rec = AiSummaryRecord(
+        portfolio_id=a.p.id,
+        as_of=out.as_of,
+        entries=out.entries,
+        total_entries=out.total_entries,
+        model=out.model[:200],
+        text=out.text,
+        requested_by=principal.user_id,
+    )
+    s.add(rec)
+    s.flush()
+    s.refresh(rec)
     audit(
         s,
         principal.actor,
         "ai.summary",
         "portfolio",
         str(a.p.id),
-        {"code": a.p.code, "entries": out.entries, "model": out.model, "as_of": out.as_of.isoformat()},
+        {"code": a.p.code, "entries": out.entries, "model": out.model, "as_of": out.as_of.isoformat(), "id": rec.id},
         client_ip(request),
     )
-    return {
-        "text": out.text,
-        "model": out.model,
-        "entries": out.entries,
-        "total_entries": out.total_entries,
-        "as_of": out.as_of,
-    }
+    return _summary_out(s, principal, rec)

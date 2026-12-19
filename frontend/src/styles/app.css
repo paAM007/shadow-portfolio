@@ -584,6 +584,7 @@ select.field { appearance: auto; }
 .ai { padding: 18px 20px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
 .ai-head { display: flex; gap: 16px; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; }
 .ai-head h3 { margin: 0 0 4px; font-size: 16px; }
+.ai-head > div:first-child { flex: 1 1 320px; }
 .ai-text { margin-top: 14px; max-width: 78ch; line-height: 1.6; overflow-wrap: break-word; }
 .ai-text h3 { margin: 18px 0 6px; font-size: 15px; }
 .ai-text h3:first-child { margin-top: 0; }

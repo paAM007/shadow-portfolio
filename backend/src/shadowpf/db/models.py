@@ -333,6 +333,22 @@ class ComplianceReview(Base):
     __table_args__ = (Index("ix_compliance_reviews_subject", "subject_kind", "subject_id"),)
 
 
+class AiSummaryRecord(Base):
+    """An AI summary of a manager's decision journal, kept so the next reader sees it without asking (and
+    paying) again. Append-only; a newer summary supersedes an older one and both stay on record."""
+
+    __tablename__ = "ai_summaries"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    portfolio_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("portfolios.id"), index=True)
+    as_of: Mapped[date] = mapped_column(Date)  # the last day of results the summary was written from
+    entries: Mapped[int] = mapped_column(Integer)
+    total_entries: Mapped[int] = mapped_column(Integer)
+    model: Mapped[str] = mapped_column(String(200))
+    text: Mapped[str] = mapped_column(Text)
+    requested_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 # ------------------------------------------------------------------------- audit and jobs
 class AuditEvent(Base):
     """Append-only, hash-chained. The application role may INSERT and SELECT, never UPDATE or DELETE."""

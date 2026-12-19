@@ -117,8 +117,12 @@ export function PortfolioPage() {
       <main className="page">
         {asks.length > 0 && (tab === "overview" || tab === "journal") && (
           <div className="asks" role="status">
-            <b>Compliance has {asks.length === 1 ? "a request" : `${asks.length} requests`} for you.</b>
-            {tab !== "journal" && <NavLink to={`/p/${pid}/journal`}>Answer in the journal</NavLink>}
+            <b>
+              {o.data.viewer.owner
+                ? `Compliance has ${asks.length === 1 ? "a request" : `${asks.length} requests`} for you.`
+                : `Compliance is waiting on ${o.data.manager ?? "this manager"} for ${asks.length === 1 ? "one request" : `${asks.length} requests`}.`}
+            </b>
+            {tab !== "journal" && <NavLink to={`/p/${pid}/journal`}>{o.data.viewer.owner ? "Answer in the journal" : "See the journal"}</NavLink>}
             <ul>
               {asks.slice(0, 3).map((a) => (
                 <li key={`${a.kind}-${a.id}`}><b>{a.title}.</b> {a.comment} <span className="small">{dateTime(a.at)}</span></li>
