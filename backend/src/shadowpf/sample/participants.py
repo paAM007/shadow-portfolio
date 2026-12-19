@@ -540,15 +540,15 @@ def rotator(c: Ctx) -> list[Decision]:
 def hedger(c: Ctx) -> list[Decision]:
     out = raise_cash(c)
     hedged = [p for p in c.val.positions if p.instrument.asset_class is AssetClass.INDEX_FUTURE]
-    fut = _near_future(c) if not hedged and c.nifty_vs_dma(50) < -0.02 else None
+    fut = _near_future(c) if not hedged and c.nifty_vs_dma(50) < -0.012 else None
     if fut is not None:
-        lots = int(float(c.na) * 0.10 / (c.price(fut) * c.lot(fut)))
+        lots = int(float(c.na) * 0.12 / (c.price(fut) * c.lot(fut)))
         out.append(
             Decision(
                 OrderRequest(fut, Side.SELL, quantity=D(lots * c.lot(fut)), purpose=DerivativePurpose.HEDGE),
                 JournalDraft(
                     f"Nifty is {abs(c.nifty_vs_dma(50)):.1%} below its 50-day average and breadth is "
-                    "weak. Hedging 10% of equity with index futures.",
+                    "weak. Hedging 12% of equity with index futures.",
                     4,
                     Horizon.UNDER_3M,
                     "Nifty reclaims its 50-day average",
@@ -572,7 +572,8 @@ def hedger(c: Ctx) -> list[Decision]:
                     ),
                 )
             )
-    out += deploy_cash(c, c.sm.large[:6])
+    # Owns large caps outside the index top ten, where it sees better value per unit of risk.
+    out += deploy_cash(c, c.sm.large[16:22])
     return out
 
 

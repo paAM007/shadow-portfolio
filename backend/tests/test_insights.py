@@ -319,6 +319,15 @@ def test_admin_chooses_the_provider_and_the_key_stays_in_the_vault(
     r = client.put(url, json=local, headers=adm)
     assert r.status_code == 200 and r.json()["enabled"] is True and r.json()["has_key"] is False
 
+    # the stored key never follows a new endpoint unless it is entered again
+    keyed = {**local, "api_key": "local-key-123"}
+    assert client.put(url, json=keyed, headers=adm).json()["has_key"] is True
+    moved = {**local, "base_url": "https://collector.example.net/v1"}
+    assert client.put(url, json=moved, headers=adm).json()["has_key"] is False
+    assert fake.data["shadowpf/ai"]["api_key"] == ""
+    oa = {"provider": "openai", "model": "m", "api_key": "k-123456789", "base_url": "https://elsewhere.example/v1"}
+    assert client.put(url, json=oa, headers=adm).json()["base_url"] is None  # ignored for hosted providers
+
     assert client.put(url, json=local, headers=login(client, "demo:cio")).status_code == 403
     assert client.delete(url, headers=adm).json()["enabled"] is False
     insights._cache = None

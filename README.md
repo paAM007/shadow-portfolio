@@ -33,6 +33,7 @@ The screenshots use the built-in demo programme. It runs on real, public data: e
 - Brinson-Fachler attribution against the real fund, linked over the period. It splits the result into allocation, selection, costs and timing.
 - Decision quality. Did higher-conviction calls do better? How often did each person beat the benchmark from the day of the decision? How often did they override a house limit?
 - A compliance queue. Every house-limit override and breach gets a signed decision: accepted, action required (the fund manager is told what to fix) or escalated.
+- AI summaries of a manager's reasoning, if you switch them on. Pick a manager and get a short read of how they decide, what has worked, how disciplined their exits and overrides are, and questions for the next review, written from their decision journal. Use Anthropic, OpenAI, Azure OpenAI, Google Gemini, or a model you host yourself (any OpenAI-compatible server such as Ollama or vLLM), so journals need never leave your network.
 - A tamper-evident record. The audit log and every decision journal are append-only and hash-chained, and each audit record seals who, what and when. They can be verified in the app or independently from an export.
 
 ## Who sees what
@@ -46,6 +47,15 @@ The screenshots use the built-in demo programme. It runs on real, public data: e
 | Platform operator | The Operations view: batch runs and data freshness, plus the audit trail |
 
 These rules are enforced in the database with PostgreSQL row-level security, not only in the web app.
+
+## Security
+
+- Every secret (database passwords, the sign-in key, AI provider keys, the Keycloak admin password) lives in a bundled [OpenBao](https://openbao.org) vault, generated on the first start. Nothing secret sits in `.env`, an image, the database or a log.
+- The audit log, decision journals and fills are append-only and hash-chained.
+- Containers run read-only, as non-root users, with no Linux capabilities.
+- Sign-in is OpenID Connect with PKCE against your own identity provider.
+
+See [SECURITY.md](SECURITY.md) to report a vulnerability.
 
 ## Try it
 

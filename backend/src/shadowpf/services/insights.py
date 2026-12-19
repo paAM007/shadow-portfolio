@@ -153,7 +153,11 @@ def key_status(settings: Settings) -> dict[str, Any]:
 def save_config(
     settings: Settings, provider: str, model: str, api_key: str | None, base_url: str, api_version: str
 ) -> None:
-    """Store the administrator's choice in the vault. No key keeps the stored one if the provider is unchanged."""
+    """Store the administrator's choice in the vault.
+
+    Leaving the key out keeps the stored one, but only while the provider and endpoint stay the same:
+    otherwise an administrator could send the stored key to an address of their choosing without knowing it.
+    """
     global _cache
     v = get_vault()
     if v is None:
@@ -162,12 +166,13 @@ def save_config(
     if info is None:
         raise InsightsError("Unknown AI provider.", 422)
     try:
-        base_url = check_base_url(provider, base_url)
+        base_url = check_base_url(provider, base_url) if info.needs_base_url else ""
     except ProviderError as exc:
         raise InsightsError(str(exc), 422) from None
     current = ai_config(settings)
     if api_key is None:
-        api_key = current.api_key if current.provider == provider else ""
+        same = current.provider == provider and current.base_url == base_url
+        api_key = current.api_key if same else ""
     model = model.strip() or info.default_model
     if not model:
         raise InsightsError("Enter the model (or, for Azure, the deployment name).", 422)

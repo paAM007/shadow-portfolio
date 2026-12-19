@@ -62,6 +62,18 @@ def test_health_and_security_headers(client: TestClient) -> None:
     assert client.get("/readyz").json() == {"status": "ready"}
 
 
+def test_demo_people_list_is_empty_not_stuck_while_the_demo_loads(client: TestClient) -> None:
+    from sqlalchemy import text
+
+    from shadowpf.db.session import owner_session
+
+    assert len(client.get("/api/v1/dev/users").json()) > 10
+    with owner_session() as s:  # what the first demo load does: hold the tables until it commits
+        s.execute(text("LOCK TABLE users IN ACCESS EXCLUSIVE MODE"))
+        r = client.get("/api/v1/dev/users")
+    assert r.status_code == 200 and r.json() == []
+
+
 def test_public_config_says_how_to_sign_in(client: TestClient) -> None:
     cfg = client.get("/api/v1/config").json()
     assert cfg["auth_mode"] == "dev"

@@ -27,7 +27,7 @@ x-shadowpf: &shadowpf
     # NSE files are out by about 18:00 IST, but many schemes' NAVs reach AMFI only by 23:00.
     SHADOWPF_DAILY_AT: ${SHADOWPF_DAILY_AT:-23:15}
     SHADOWPF_IDLE_TIMEOUT_MINUTES: ${SHADOWPF_IDLE_TIMEOUT_MINUTES:-15}
-    SHADOWPF_BRAND: ${SHADOWPF_BRAND:-ink}
+    SHADOWPF_BRAND: ${SHADOWPF_BRAND:-evergreen}
     SHADOWPF_REVIEW_SLA_DAYS: ${SHADOWPF_REVIEW_SLA_DAYS:-5}
     SHADOWPF_DEMO_DATA: ${SHADOWPF_DEMO_DATA:-live}
     # Downloaded public files are kept here where it is mounted (the worker and the demo seed).

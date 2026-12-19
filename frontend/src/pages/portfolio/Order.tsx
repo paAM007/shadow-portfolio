@@ -142,7 +142,7 @@ function InstrumentPicker({ value, onChange }: { value: Instrument | null; onCha
 
 function CheckRow({ c }: { c: CheckLine }) {
   const fmt = (v: string) => pct(v, 2);
-  const tag = c.blocks ? <span className="tag tag-bad">Blocks</span> : c.needs_override ? <span className="tag tag-warn">Needs reason</span> : null;
+  const tag = c.blocks ? <span className="tag tag-bad">Blocks</span> : c.needs_override ? <span className="tag tag-warn">Needs reason</span> : c.after.status === "breach" ? <span className="tag tag-neutral" title="This limit is already breached. The order does not add to it, so it needs no reason.">Not made worse</span> : null;
   return (
     <div className="row" style={{ gridTemplateColumns: "22px minmax(0,1fr) auto" }}>
       <StatusDot status={c.after.status} />

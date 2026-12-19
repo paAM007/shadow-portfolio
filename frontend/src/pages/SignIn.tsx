@@ -41,7 +41,10 @@ export function SignIn({ cfg }: { cfg: PublicConfig }) {
       return (await r.json()) as DemoUser[];
     },
     enabled: cfg.auth_mode === "dev",
+    // A first start loads the demo in the background: check again until its people exist.
+    refetchInterval: (q) => (q.state.data && q.state.data.length === 0 ? 5000 : false),
   });
+  const loading = users.data?.length === 0;
 
   const pick = async (subject: string) => {
     setErr(null);
@@ -82,6 +85,12 @@ export function SignIn({ cfg }: { cfg: PublicConfig }) {
             <p>This is a demo. Choose who to sign in as.</p>
             {err != null && <ErrorBox error={err} />}
             {users.error && <ErrorBox error={users.error} />}
+            {loading && (
+              <div className="note note-info" role="status">
+                The demo programme is still loading a year of market data. The first start takes a few minutes; the people to sign in as appear here by themselves.
+              </div>
+            )}
+            {!loading && <>
             <h3 className="group-h">Leadership and oversight</h3>
             <div className="people">
               {staff.map((u) => (
@@ -106,6 +115,7 @@ export function SignIn({ cfg }: { cfg: PublicConfig }) {
                 </button>
               ))}
             </div>
+            </>}
           </>
         )}
       </section>

@@ -5,3 +5,8 @@ This product is licensed under the Apache License, Version 2.0 (see LICENSE).
 It is not affiliated with SEBI, AMFI, NSE, BSE or any asset management company.
 Regulatory limits shipped in rule packs are provided for convenience and must be
 reviewed by each user's compliance function before use.
+
+The demo programme reads public data (NSE end-of-day files, AMFI NAV history and an
+AMC's published monthly portfolio disclosures). Fund, index and company names in that
+data belong to their owners and are used only to identify the data. The demo's people,
+their decisions and their portfolios are fictional.

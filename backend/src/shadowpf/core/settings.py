@@ -79,7 +79,7 @@ class Settings(BaseSettings):
     idle_timeout_minutes: int = Field(default=15, ge=1, le=480)
     # House style of the web app, so it looks familiar to the AMC using it: "ink" (navy, the default) or
     # "evergreen" (green and gold, rounded type). Only colours and type change; the product name stays.
-    brand: str = Field(default="ink", pattern=r"^(ink|evergreen)$")
+    brand: str = Field(default="evergreen", pattern=r"^(ink|evergreen)$")
     # When the daily batch runs (24h, India time); the operations screen expects results after it.
     daily_at: str = Field(default="23:15", pattern=r"^\d{1,2}:\d{2}$")
     # Where to post when a batch run fails: a Teams, Slack or Google Chat incoming webhook (JSON {"text": ...}).
