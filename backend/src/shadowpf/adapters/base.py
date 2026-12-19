@@ -36,6 +36,7 @@ class DayData:
     instruments: list[Instrument] = field(default_factory=list)  # contracts seen today (new or updated)
     prices: dict[str, Bar] = field(default_factory=dict)  # instrument id -> bar
     indices: dict[str, Decimal] = field(default_factory=dict)  # index id -> level
+    index_yields: dict[str, Decimal] = field(default_factory=dict)  # index id -> dividend yield, percent
     fx: dict[str, Decimal] = field(default_factory=dict)  # currency -> INR per unit
     corporate_actions: list[CorporateAction] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)  # anything skipped or suspicious, for the operator

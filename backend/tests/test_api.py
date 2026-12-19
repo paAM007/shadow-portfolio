@@ -193,6 +193,13 @@ def test_instrument_search_escapes_wildcards(client: TestClient, p01: dict[str, 
     assert client.get("/api/v1/instruments", params={"q": "treps"}, headers=p01).json()[0]["id"] == "TREPS"
 
 
+def test_instrument_search_puts_the_exact_symbol_first(
+    client: TestClient, p01: dict[str, str], stock: dict[str, Any]
+) -> None:
+    rows = client.get("/api/v1/instruments", params={"q": stock["symbol"].lower()}, headers=p01).json()
+    assert rows[0]["id"] == stock["id"]
+
+
 def test_preview_shows_costs_and_limit_checks(
     client: TestClient, p01: dict[str, str], seeded: dict[str, uuid.UUID], stock: dict[str, Any]
 ) -> None:

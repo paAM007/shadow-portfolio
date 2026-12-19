@@ -31,7 +31,9 @@ from .codec import instrument_from_dict, instrument_to_dict
 log = logging.getLogger(__name__)
 
 # Fields an exchange or price file may refresh on an instrument that already exists.
-REFRESHABLE = ("symbol", "name", "lot_size")
+# Fields an exchange file may update on a known instrument. The name stays as the instrument master
+# set it (exchange files carry upper-case short names); it is filled in only when it is missing.
+REFRESHABLE = ("symbol", "lot_size")
 
 
 @dataclass
@@ -62,6 +64,8 @@ def merge_instruments(s: Session, incoming: Iterable[Instrument], source: str) -
             continue
         fresh = instrument_to_dict(inst)
         changed = {k: fresh[k] for k in REFRESHABLE if fresh.get(k) not in (None, "") and row.data.get(k) != fresh[k]}
+        if fresh.get("name") and row.data.get("name") in (None, "", row.data.get("symbol")):
+            changed["name"] = fresh["name"]
         if changed:
             row.data = {**row.data, **changed}
             row.symbol, row.name = row.data["symbol"], row.data["name"]
@@ -69,9 +73,28 @@ def merge_instruments(s: Session, incoming: Iterable[Instrument], source: str) -
     return len(new), unclassified
 
 
-def store_day(s: Session, day: DayData) -> LoadReport:
+def store_day(s: Session, day: DayData, add_new_equities: bool = True) -> LoadReport:
+    """Store a day's market data. ``add_new_equities=False`` keeps shares the instrument master does
+    not know out of the database (new listings stay unpriced until they are classified)."""
     rep = LoadReport(on=day.on, source=day.source, notes=list(day.notes))
-    rep.new_instruments, rep.unclassified_equities = merge_instruments(s, day.instruments, day.source)
+    incoming = day.instruments
+    if not add_new_equities:
+        known_eq = set(
+            s.scalars(
+                select(InstrumentRow.id).where(
+                    InstrumentRow.id.in_([i.id for i in incoming if i.asset_class.value == "equity"])
+                )
+            )
+        )
+        skipped = [i for i in incoming if i.asset_class.value == "equity" and i.id not in known_eq]
+        incoming = [i for i in incoming if i.asset_class.value != "equity" or i.id in known_eq]
+        if skipped:
+            for i in skipped:
+                day.prices.pop(i.id, None)
+            rep.notes.append(
+                f"{len(skipped)} shares outside the instrument master left out (add them with load-instruments)"
+            )
+    rep.new_instruments, rep.unclassified_equities = merge_instruments(s, incoming, day.source)
     known = set(s.scalars(select(InstrumentRow.id).where(InstrumentRow.id.in_(list(day.prices)))))
     unknown = sorted(set(day.prices) - known)
     if unknown:

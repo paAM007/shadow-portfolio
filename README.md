@@ -10,7 +10,7 @@ Shadow Portfolio is an open-source platform that a mutual fund house hosts itsel
 |---|---|
 | ![Portfolio overview](docs/images/portfolio.png) | ![Order ticket](docs/images/order-ticket.png) |
 
-The screenshots use the built-in demo programme. Its market, companies, fund and people are all fictional.
+The screenshots use the built-in demo programme. It runs on real, public data: every NSE session's prices, the Nifty 500 universe, and Parag Parikh Flexi Cap Fund as the real fund (its NAVs from AMFI and its monthly holdings from the AMC's disclosures). The twelve fund managers, the AMC staff and their decisions are fictional. `SHADOWPF_DEMO_DATA=sample` swaps in an offline, entirely synthetic market.
 
 ## What it simulates
 

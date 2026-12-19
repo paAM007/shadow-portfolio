@@ -26,7 +26,8 @@ class AuthMode(StrEnum):
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="SHADOWPF_", env_file=None, extra="ignore")
+    # An empty variable (compose passes `${X:-}` through) means "use the default".
+    model_config = SettingsConfigDict(env_prefix="SHADOWPF_", env_file=None, extra="ignore", env_ignore_empty=True)
 
     environment: Environment = Environment.DEVELOPMENT
     # The application connects as a non-owner role so PostgreSQL row-level security applies.
@@ -47,12 +48,13 @@ class Settings(BaseSettings):
     data_dir: Path = Path("./data")
     market_data_adapter: str = "files"  # files | nse_eod | <vendor plug-in name>
     market_data_options: dict[str, str] = Field(default_factory=dict)
+    cache_dir: str = ""  # keeps downloaded public files (bhavcopies, disclosures); empty: no cache
     risk_free_rate: float = 0.065
     session_max_age_minutes: int = 60
     # Sign the browser out after this long without use (an unattended screen must lock).
     idle_timeout_minutes: int = Field(default=15, ge=1, le=480)
     # When the daily batch runs (24h, India time); the operations screen expects results after it.
-    daily_at: str = Field(default="19:30", pattern=r"^\d{1,2}:\d{2}$")
+    daily_at: str = Field(default="23:15", pattern=r"^\d{1,2}:\d{2}$")
     # Where to post when a batch run fails: a Teams, Slack or Google Chat incoming webhook (JSON {"text": ...}).
     alert_webhook_url: SecretStr = SecretStr("")
     # Days an override or breach may wait for a compliance decision before it is flagged as late.

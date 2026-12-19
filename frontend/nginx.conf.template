@@ -13,6 +13,11 @@ server {
     root /usr/share/nginx/html;
     client_max_body_size 1m;
 
+    # Look the API up by name on every request (cached for 10 s), so a restarted API container with a
+    # new address is found again. NGINX_RESOLVER is Docker's embedded DNS by default.
+    resolver ${NGINX_RESOLVER} valid=10s ipv6=off;
+    set $shadowpf_api http://${API_UPSTREAM};
+
     set $csp "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' ${OIDC_ORIGIN}; form-action 'self' ${OIDC_ORIGIN}; frame-ancestors 'none'; base-uri 'self'; object-src 'none'";
     add_header Content-Security-Policy $csp always;
     add_header X-Content-Type-Options nosniff always;
@@ -22,20 +27,20 @@ server {
 
     location = /api/v1/dev/token {
         limit_req zone=token burst=5 nodelay;
-        proxy_pass http://${API_UPSTREAM};
+        proxy_pass $shadowpf_api;
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
     }
     location /api/ {
         limit_req zone=api burst=80 nodelay;
-        proxy_pass http://${API_UPSTREAM};
+        proxy_pass $shadowpf_api;
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_read_timeout 60s;
     }
-    location = /healthz { proxy_pass http://${API_UPSTREAM}; }
+    location = /healthz { proxy_pass $shadowpf_api; }
 
     # File names under /assets/ carry a content hash, so they can be cached for good.
     # (expires, unlike add_header, keeps the security headers above in force.)

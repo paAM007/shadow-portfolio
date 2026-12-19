@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Query
-from sqlalchemy import func, or_, select
+from sqlalchemy import case, func, or_, select
 
 from shadowpf.db.models import Cohort, InstrumentRow, Portfolio
 from shadowpf.services import views
@@ -56,6 +56,9 @@ def _like(q: str) -> str:
     return "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
 
 
+DERIVATIVE_CLASSES = ("index_future", "stock_future", "index_option", "stock_option")
+
+
 @router.get("/instruments")
 def search_instruments(
     s: DbDep,
@@ -76,7 +79,20 @@ def search_instruments(
         )
     if asset_class:
         stmt = stmt.where(InstrumentRow.asset_class == asset_class)
-    rows = s.scalars(stmt.order_by(func.length(InstrumentRow.name), InstrumentRow.name).limit(limit)).all()
+    # Best match first: the exact symbol, then symbols and names that start with the text; cash
+    # instruments before their futures and options; then shorter names.
+    text_ = q.strip()
+    prefix = _like(text_)[1:]
+    relevance = case(
+        (func.upper(InstrumentRow.symbol) == text_.upper(), 0),
+        (InstrumentRow.symbol.ilike(prefix, escape="\\"), 1),
+        (InstrumentRow.name.ilike(prefix, escape="\\"), 2),
+        else_=3,
+    )
+    derivative = case((InstrumentRow.asset_class.in_(DERIVATIVE_CLASSES), 1), else_=0)
+    rows = s.scalars(
+        stmt.order_by(relevance, derivative, func.length(InstrumentRow.name), InstrumentRow.name).limit(limit)
+    ).all()
     last = s.scalar(select(func.max(Cohort.last_run_date)))
     prices = views._latest_prices(s, {r.id for r in rows}, last) if last else {}
     info = views.instrument_names(s, {r.id for r in rows})

@@ -12,7 +12,7 @@ Shadow Portfolio runs on one host with Docker Compose. That is enough for a pilo
 | `worker` | shadowpf-api | Once a day, at `SHADOWPF_DAILY_AT` (IST), loads the day's market data and the real fund's NAV, then strikes every NAV. |
 | `web` | shadowpf-web | The web app and a reverse proxy to the API, on `WEB_PORT` (default 8080). |
 | `keycloak` | Keycloak 26 | Optional (`--profile sso`): a bundled identity provider for trials. |
-| `demo-seed` | shadowpf-api | Optional (`--profile demo`): wipes the database and loads the fictional demo. |
+| `demo-seed` | shadowpf-api | Optional (`--profile demo`): wipes the database and loads the demo on real NSE / AMFI data up to the last session (needs internet; downloads are cached in `deploy/cache`). |
 
 The API connects to PostgreSQL as `shadowpf_app`, a role that owns nothing, so row-level security always applies. Migrations and the daily batch use `shadowpf_owner`. Both roles are created on the database's first start by `deploy/postgres/10-roles.sh`.
 
@@ -89,11 +89,15 @@ Put TLS in front of `web`, using your load balancer or a reverse proxy such as n
 
 The default adapter is `nse_eod`. It uses NSE's free end-of-day files and AMFI NAVs. The files adapter reads CSVs from the data folder, `deploy/data`, which is mounted read-only. A vendor plug-in can be added with a Python entry point. See [data.md](data.md).
 
-Changing to a different feed is a configuration change only: set `SHADOWPF_MARKET_DATA_ADAPTER`.
+NSE's files carry no total-return index, FX, overseas prices, bond valuations or usable corporate actions. Unless the AMC drops those into the data folder, the nightly load fills the gaps from free public sources: the total-return benchmark is derived from the price index and its published dividend yield, USD/INR is the ECB reference rate, overseas closes and corporate actions come from Yahoo Finance, and bonds are carried forward at their last yield. Each fallback is noted in the load report. Turn them off with `SHADOWPF_MARKET_DATA_OPTIONS={"public_supplements": "false"}`.
+
+The load also catches up: run without a date, it starts from the first day any active scheme is missing its NAV (at most ten days back), so a NAV published after the batch is picked up the next evening.
+
+Changing to a licensed real-time or end-of-day feed is a configuration change only: set `SHADOWPF_MARKET_DATA_ADAPTER` to the vendor plug-in. Nothing else changes.
 
 ## Monitoring
 
-`GET /api/v1/ops/status` (operations, admin, compliance and leadership roles) reports `ok`, `warning` or `error` with the reasons: a failed or late batch, prices, NAVs or the benchmark not loaded for the last trading day, a programme behind the calendar, or a calendar about to run out. Point your monitoring at it, or watch the Operations view. The daily batch time is `SHADOWPF_DAILY_AT` (19:30 IST by default).
+`GET /api/v1/ops/status` (operations, admin, compliance and leadership roles) reports `ok`, `warning` or `error` with the reasons: a failed or late batch, prices, NAVs or the benchmark not loaded for the last trading day, a programme behind the calendar, or a calendar about to run out. Point your monitoring at it, or watch the Operations view. The daily batch time is `SHADOWPF_DAILY_AT` (23:15 IST by default, after AMFI's NAVs are out).
 
 To be told at once when a market data load or a daily close fails, set `SHADOWPF_ALERT_WEBHOOK_URL` to a Teams, Slack or Google Chat incoming webhook (https only). The message names the run, when it started and the error.
 

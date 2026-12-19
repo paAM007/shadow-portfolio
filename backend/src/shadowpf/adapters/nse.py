@@ -304,6 +304,9 @@ class NseEodAdapter:
         try:
             ix = self._get(f"/content/indices/ind_close_all_{on:%d%m%Y}.csv").decode("utf-8-sig", "replace")
             day.indices = parse_index_close(ix, on)
+            from .public import parse_index_yields
+
+            day.index_yields = parse_index_yields(ix, on)
         except DataNotAvailable:
             day.notes.append("index closes not published yet")
         return day

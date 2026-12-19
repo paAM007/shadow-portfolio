@@ -16,6 +16,7 @@ from decimal import Decimal
 import numpy as np
 
 from shadowpf.domain.costs import Side
+from shadowpf.domain.fixed_income import yield_and_duration
 from shadowpf.domain.instruments import AssetClass, DerivativePurpose, MarketCap
 from shadowpf.domain.journal import Horizon, JournalDraft
 from shadowpf.domain.market import MarketData
@@ -73,6 +74,14 @@ class Ctx:
 
     def name(self, iid: str) -> str:
         return self.m.instruments[iid].name.replace(" Ltd", "")
+
+    def ytm(self, iid: str) -> float:
+        px = self.m.price(iid, self.day)
+        yr = yield_and_duration(self.m.instruments[iid], px, self.day) if px is not None else None
+        return yr.ytm if yr else 0.0
+
+    def lot(self, iid: str) -> int:
+        return max(1, self.m.instruments[iid].lot_size)
 
     def nifty_vs_dma(self, n: int = 50) -> float:
         cal = [d for d in self.m.calendar if d <= self.day][-n:]
@@ -193,7 +202,9 @@ def within_budget(c: Ctx, decisions: list[Decision], reserved_cr: float = 0.0, f
 # ------------------------------------------------------------------------- styles
 def quality(c: Ctx) -> list[Decision]:
     out = raise_cash(c)
-    favourites = sorted(c.sm.large[:30], key=lambda i: -c.ret(i, 120))
+    # Blue chips only: Nifty 50 members where the market carries that membership.
+    blue = [i for i in c.sm.large if "NIFTY50" in c.m.instruments[i].indices][:30] or c.sm.large[:30]
+    favourites = sorted(blue, key=lambda i: -c.ret(i, 120))
     if c.session % 15 == 3:
         cand = [i for i in favourites if c.ret(i, 120) > 0.05 and c.ret(i, 10) < -0.02 and c.weight(i) < 0.06]
         if cand:
@@ -203,9 +214,9 @@ def quality(c: Ctx) -> list[Decision]:
                 buy(
                     iid,
                     _na_cr(c) * 0.012,
-                    f"{c.name(iid)} is a {c.m.instruments[iid].sector.lower()} franchise compounding earnings "
-                    f"in the mid teens; a {abs(dd):.0%} pullback in two weeks gives an entry below its three-year "
-                    "average multiple.",
+                    f"{c.name(iid)} is one of the best {c.m.instruments[iid].sector.lower()} franchises in our "
+                    f"universe and up {c.ret(iid, 120):.0%} in six months; a {abs(dd):.0%} pullback in two weeks "
+                    "is a better entry point.",
                     4,
                     Horizon.OVER_3Y,
                     "Two quarters of ROE below 15% or loss of market share in the core segment",
@@ -226,9 +237,8 @@ def contrarian(c: Ctx) -> list[Decision]:
                     buy(
                         iid,
                         _na_cr(c) * 0.01,
-                        f"{c.name(iid)} has fallen {abs(c.ret(iid, 60)):.0%} in three months on what looks like a "
-                        "one-off quarter. Balance sheet is sound and it now trades at a discount to sector "
-                        "peers; the market is extrapolating a temporary problem.",
+                        f"{c.name(iid)} has fallen {abs(c.ret(iid, 60)):.0%} in three months. In my view the "
+                        "market is extrapolating a temporary problem; buying while sentiment is poor.",
                         3,
                         Horizon.M3_TO_12,
                         "Another earnings miss or a downgrade in guidance",
@@ -298,8 +308,8 @@ def hugger(c: Ctx) -> list[Decision]:
 
 def cautious(c: Ctx) -> list[Decision]:
     out: list[Decision] = []
-    if c.session == 2:
-        tb = _tbill(c, 120)
+    tb = _tbill(c, 120) if c.session == 2 else None
+    if tb is not None:
         out.append(
             buy(
                 tb,
@@ -311,13 +321,13 @@ def cautious(c: Ctx) -> list[Decision]:
                 "Nifty corrects 8% from the high: redeploy into equities",
             )
         )
-        aaa = c.sm.corporate_bonds[1]
+        aaa = c.sm.corporate_bonds[min(1, len(c.sm.corporate_bonds) - 1)]
         out.append(
             buy(
                 aaa,
                 _na_cr(c) * 0.02,
-                "AAA PSU paper at about 60 bp over G-secs for four years is a good "
-                "carry trade and a ballast against an equity drawdown.",
+                f"{c.name(aaa)}: {c.m.instruments[aaa].rating} paper yielding {c.ytm(aaa):.2%}. A good carry "
+                "trade and ballast against an equity drawdown.",
                 3,
                 Horizon.Y1_TO_3,
                 "Spread compresses below 35 bp: sell and switch to G-secs",
@@ -350,8 +360,8 @@ def midsmall(c: Ctx) -> list[Decision]:
                     buy(
                         iid,
                         _na_cr(c) * size,
-                        f"{c.name(iid)}: under-researched {c.m.instruments[iid].market_cap.value} cap with "
-                        "operating leverage as capacity utilisation crosses 80%; sizing for liquidity.",
+                        f"{c.name(iid)}: {c.m.instruments[iid].market_cap.value} cap up {c.ret(iid, 120):.0%} in "
+                        "six months with earnings catching up; sizing the position for its liquidity.",
                         4,
                         Horizon.Y1_TO_3,
                         "Utilisation stalls or promoter pledges rise",
@@ -369,18 +379,19 @@ def multi_asset(c: Ctx) -> list[Decision]:
             buy(
                 c.sm.gsecs[2],
                 _na_cr(c) * 0.025,
-                "The 2033 G-sec yields about 6.6%, well above repo; adding "
+                f"{c.name(c.sm.gsecs[2])} yields {c.ytm(c.sm.gsecs[2]):.2%}; adding "
                 "duration ahead of an easing cycle and as ballast if equities correct.",
                 4,
                 Horizon.M3_TO_12,
-                "10-year yield rises above 6.9% or inflation surprises up",
+                "Yield rises 40 bp or inflation surprises up",
             )
         )
         out.append(
             buy(
                 c.sm.corporate_bonds[0],
                 _na_cr(c) * 0.012,
-                "AAA PSU power financier at about 60 bp over G-secs; sovereign-like credit with extra carry.",
+                f"{c.name(c.sm.corporate_bonds[0])}: {c.m.instruments[c.sm.corporate_bonds[0]].rating} credit "
+                f"yielding {c.ytm(c.sm.corporate_bonds[0]):.2%}, extra carry over sovereign paper.",
                 3,
                 Horizon.Y1_TO_3,
                 "Spread tightens below 40 bp or rating outlook turns negative",
@@ -390,8 +401,8 @@ def multi_asset(c: Ctx) -> list[Decision]:
             buy(
                 c.sm.reits[0],
                 _na_cr(c) * 0.008,
-                "Office REIT with 6% distribution yield and contracted "
-                "escalations; it counts as equity since January and diversifies away from cyclicals.",
+                f"{c.name(c.sm.reits[0])}: contracted office rents with built-in escalations. REITs count "
+                "as equity since January and diversify away from cyclicals.",
                 3,
                 Horizon.OVER_3Y,
                 "Occupancy falls below 85%",
@@ -402,8 +413,8 @@ def multi_asset(c: Ctx) -> list[Decision]:
             buy(
                 c.sm.invits[0],
                 _na_cr(c) * 0.008,
-                "Transmission InvIT: regulated returns and about 11% "
-                "distribution yield; low correlation with the equity book.",
+                f"{c.name(c.sm.invits[0])}: long-dated contracted cash flows and a high distribution "
+                "yield; low correlation with the equity book.",
                 3,
                 Horizon.OVER_3Y,
                 "Regulator cuts allowed return on equity",
@@ -411,19 +422,19 @@ def multi_asset(c: Ctx) -> list[Decision]:
         )
         out.append(
             buy(
-                c.sm.overseas[1],
+                c.sm.overseas[min(1, len(c.sm.overseas) - 1)],
                 _na_cr(c) * 0.009,
-                "Global semiconductor leader with no Indian equivalent; "
-                "using our allotted overseas headroom for diversification and a dollar hedge.",
+                f"{c.name(c.sm.overseas[min(1, len(c.sm.overseas) - 1)])}: a global franchise with no Indian "
+                "equivalent; using our allotted overseas headroom for diversification and a dollar hedge.",
                 4,
                 Horizon.Y1_TO_3,
-                "Data-centre capex guidance is cut",
+                "Growth guidance is cut",
             )
         )
-    if s == 4:
+    if s == 4 and (tb := _tbill(c, 150)) is not None:
         out.append(
             buy(
-                _tbill(c, 150),
+                tb,
                 _na_cr(c) * 0.02,
                 "Holding part of the liquidity buffer in a T-bill rather "
                 "than overnight TREPS to lock a slightly higher yield.",
@@ -434,12 +445,12 @@ def multi_asset(c: Ctx) -> list[Decision]:
         )
     # tactical hedge into the late-summer weakness
     hedged = any(p.instrument.asset_class is AssetClass.INDEX_FUTURE for p in c.val.positions)
-    if not hedged and c.nifty_vs_dma(30) < -0.015 and c.day.month in (8, 9):
-        fut = _near_future(c)
-        lots = int(float(c.na) * 0.04 / (c.price(fut) * 65))
+    fut = _near_future(c) if not hedged and c.nifty_vs_dma(30) < -0.015 and c.day.month in (8, 9) else None
+    if fut is not None:
+        lots = int(float(c.na) * 0.04 / (c.price(fut) * c.lot(fut)))
         out.append(
             Decision(
-                OrderRequest(fut, Side.SELL, quantity=D(lots * 65), purpose=DerivativePurpose.HEDGE),
+                OrderRequest(fut, Side.SELL, quantity=D(lots * c.lot(fut)), purpose=DerivativePurpose.HEDGE),
                 JournalDraft(
                     "Breadth is deteriorating and the Nifty has broken its 30-day average. "
                     "Hedging about 4% of equity with index futures rather than selling stocks "
@@ -515,15 +526,15 @@ def rotator(c: Ctx) -> list[Decision]:
 def hedger(c: Ctx) -> list[Decision]:
     out = raise_cash(c)
     hedged = [p for p in c.val.positions if p.instrument.asset_class is AssetClass.INDEX_FUTURE]
-    if not hedged and c.nifty_vs_dma(50) < -0.02:
-        fut = _near_future(c)
-        lots = int(float(c.na) * 0.10 / (c.price(fut) * 65))
+    fut = _near_future(c) if not hedged and c.nifty_vs_dma(50) < -0.02 else None
+    if fut is not None:
+        lots = int(float(c.na) * 0.10 / (c.price(fut) * c.lot(fut)))
         out.append(
             Decision(
-                OrderRequest(fut, Side.SELL, quantity=D(lots * 65), purpose=DerivativePurpose.HEDGE),
+                OrderRequest(fut, Side.SELL, quantity=D(lots * c.lot(fut)), purpose=DerivativePurpose.HEDGE),
                 JournalDraft(
-                    f"Nifty is {abs(c.nifty_vs_dma(50)):.1%} below its 50-day average and FII selling "
-                    "is persistent. Hedging 10% of equity with index futures.",
+                    f"Nifty is {abs(c.nifty_vs_dma(50)):.1%} below its 50-day average and breadth is "
+                    "weak. Hedging 10% of equity with index futures.",
                     4,
                     Horizon.UNDER_3M,
                     "Nifty reclaims its 50-day average",
@@ -671,8 +682,8 @@ def defensive(c: Ctx) -> list[Decision]:
             buy(
                 c.sm.gsecs[0],
                 _na_cr(c) * 0.02,
-                "Adding a 2034 G-sec as a defensive anchor; real yields are "
-                "attractive and duration helps if growth disappoints.",
+                f"Adding {c.name(c.sm.gsecs[0])} at {c.ytm(c.sm.gsecs[0]):.2%} as a defensive anchor; real "
+                "yields are attractive and duration helps if growth disappoints.",
                 3,
                 Horizon.M3_TO_12,
                 "Fiscal slippage pushes the 10-year above 7%",
@@ -687,21 +698,27 @@ def defensive(c: Ctx) -> list[Decision]:
     return out
 
 
-def _tbill(c: Ctx, min_days: int) -> str:
+def _tbill(c: Ctx, min_days: int) -> str | None:
     return next(
-        t
-        for t in c.sm.tbills
-        if c.m.price(t, c.day) is not None and (c.m.instruments[t].maturity - c.day).days >= min_days
+        (
+            t
+            for t in c.sm.tbills
+            if c.m.bar(t, c.day) is not None and (c.m.instruments[t].maturity - c.day).days >= min_days
+        ),
+        None,
     )
 
 
-def _near_future(c: Ctx) -> str:
+def _near_future(c: Ctx) -> str | None:
     return next(
-        f
-        for f in c.sm.index_futures
-        if c.m.instruments[f].expiry
-        and (c.m.instruments[f].expiry - c.day).days > 7
-        and c.m.price(f, c.day) is not None
+        (
+            f
+            for f in c.sm.index_futures
+            if c.m.instruments[f].expiry
+            and (c.m.instruments[f].expiry - c.day).days > 7
+            and c.m.bar(f, c.day) is not None
+        ),
+        None,
     )
 
 

@@ -1,7 +1,7 @@
 # Shadow Portfolio, single-host deployment for a pilot.
 #
 #   cp .env.example .env    # then set every secret in it
-#   docker compose --profile demo up -d --build        # demo: built-in users and a fictional programme
+#   docker compose --profile demo up -d --build        # demo: built-in users, real NSE/AMFI data (needs internet)
 #   docker compose --profile sso up -d --build         # real sign-in through the bundled Keycloak
 #
 # The web app is on http://localhost:${WEB_PORT:-8080}. See docs/deployment.md.
@@ -21,10 +21,15 @@ x-shadowpf: &shadowpf
     SHADOWPF_OIDC_CLIENT_ID: ${SHADOWPF_OIDC_CLIENT_ID:-shadowpf-web}
     SHADOWPF_CORS_ORIGINS: '[]'
     SHADOWPF_MARKET_DATA_ADAPTER: ${SHADOWPF_MARKET_DATA_ADAPTER:-nse_eod}
-    SHADOWPF_DAILY_AT: ${SHADOWPF_DAILY_AT:-19:30}
+    SHADOWPF_MARKET_DATA_OPTIONS: ${SHADOWPF_MARKET_DATA_OPTIONS:-}
+    # NSE files are out by about 18:00 IST, but many schemes' NAVs reach AMFI only by 23:00.
+    SHADOWPF_DAILY_AT: ${SHADOWPF_DAILY_AT:-23:15}
     SHADOWPF_IDLE_TIMEOUT_MINUTES: ${SHADOWPF_IDLE_TIMEOUT_MINUTES:-15}
     SHADOWPF_REVIEW_SLA_DAYS: ${SHADOWPF_REVIEW_SLA_DAYS:-5}
     SHADOWPF_ALERT_WEBHOOK_URL: ${SHADOWPF_ALERT_WEBHOOK_URL:-}
+    SHADOWPF_DEMO_DATA: ${SHADOWPF_DEMO_DATA:-live}
+    # Downloaded public files are kept here where it is mounted (the worker and the demo seed).
+    SHADOWPF_CACHE_DIR: /cache
   volumes:
     - ${SHADOWPF_DATA_PATH:-./data}:/data:ro
   read_only: true
@@ -67,6 +72,9 @@ services:
     <<: *shadowpf
     healthcheck: { disable: true }
     entrypoint: ["shadowpf-worker"]
+    volumes:
+      - ${SHADOWPF_DATA_PATH:-./data}:/data:ro
+      - ${SHADOWPF_CACHE_PATH:-./cache}:/cache
     depends_on:
       migrate: { condition: service_completed_successfully }
 
@@ -85,12 +93,18 @@ services:
     depends_on: [api]
     restart: unless-stopped
 
-  # Demo only: wipes the database and loads the fictional programme. Never enable on real data.
+  # Demo only: wipes the database and loads the demo programme. Never enable on real data.
+  # It downloads about 300 MB of public NSE, AMFI and AMC files on the first run (a few minutes)
+  # and keeps them in ./cache, so later rebuilds take about as long as the replay itself.
+  # SHADOWPF_DEMO_DATA=sample loads the offline synthetic market instead.
   demo-seed:
     <<: *shadowpf
     healthcheck: { disable: true }
     profiles: [demo]
     command: ["seed-demo", "--force"]
+    volumes:
+      - ${SHADOWPF_DATA_PATH:-./data}:/data:ro
+      - ${SHADOWPF_CACHE_PATH:-./cache}:/cache
     restart: "no"
     depends_on:
       migrate: { condition: service_completed_successfully }

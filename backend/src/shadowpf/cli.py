@@ -1,7 +1,9 @@
 """Command line for operators: ``shadowpf <command>``.
 
 shadowpf migrate                       create or upgrade the database schema
-shadowpf seed-demo [--end 2026-12-18]  load the fictional demo programme (wipes the database)
+shadowpf seed-demo [--data live|sample] [--end D]
+                                       load the demo programme (wipes the database); live uses real
+                                       NSE / AMFI data for Parag Parikh Flexi Cap up to the last session
 shadowpf create-admin --subject S --name N
 shadowpf load-scheme scheme.yaml       create or update a scheme and pin its rule pack
 shadowpf load-instruments master.csv   load or update the instrument master
@@ -18,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import sys
 import uuid
 from datetime import date
@@ -56,7 +59,8 @@ def cmd_seed_demo(a: argparse.Namespace) -> int:
 
     if get_settings().environment is Environment.PRODUCTION and not a.force:
         raise SystemExit("refusing to wipe a production database; pass --force if you really mean it")
-    r = seed(owner_session, end=a.end)
+    cache = Path(a.cache_dir) if a.cache_dir else None
+    r = seed(owner_session, end=a.end, data=a.data, cache_dir=cache)
     log.info(
         "demo programme loaded: %d days, %d orders, %d rejected, %.0fs", r.days_run, r.orders, r.rejected, r.seconds
     )
@@ -230,24 +234,49 @@ def cmd_extend_calendar(a: argparse.Namespace) -> int:
 def cmd_load_market(a: argparse.Namespace) -> int:
     from datetime import timedelta
 
+    from sqlalchemy import func
+
     from shadowpf.adapters import DataNotAvailable, get_adapter
     from shadowpf.adapters.amfi import fetch_navs
     from shadowpf.adapters.base import RealFundData
     from shadowpf.adapters.files import FilesAdapter
+    from shadowpf.adapters.nse import NseEodAdapter
+    from shadowpf.adapters.public import Fetcher
     from shadowpf.core.settings import get_settings
-    from shadowpf.db.models import Cohort, Scheme
+    from shadowpf.db.models import Cohort, RealFundDayRow, Scheme
     from shadowpf.db.session import owner_session
     from shadowpf.services.audit_log import audit
     from shadowpf.services.ingest import store_day, store_real_fund
+    from shadowpf.services.public_feed import known_fo_symbols, supplement
 
     settings = get_settings()
     adapter = get_adapter(settings)
     files = FilesAdapter(settings.data_dir)
-    start = a.date or a.from_ or date.today()
-    end = a.date or a.to or start
+    options = dict(settings.market_data_options)
+    free_data = isinstance(adapter, NseEodAdapter)
+    # Free-data fallbacks (derived TRI, ECB FX, overseas closes, bond carry, corporate actions) fill
+    # only what the primary source and the AMC's files left empty; a vendor plug-in needs none of them.
+    public = options.get("public_supplements", "true" if free_data else "false").lower() == "true"
+    add_new_equities = options.get("new_equities", "skip" if free_data else "add").lower() != "skip"
+    fetcher = Fetcher(Path(settings.cache_dir) if settings.cache_dir else None) if public else None
     with owner_session() as s:
         scheme_ids = sorted({c.scheme_id for c in s.scalars(select(Cohort).where(Cohort.status != "closed"))})
         amfi_codes = {sid: (s.get(Scheme, sid).config or {}).get("amfi_codes") for sid in scheme_ids}  # type: ignore[union-attr]
+        if isinstance(adapter, NseEodAdapter) and adapter.underlyings is None:
+            adapter.underlyings = known_fo_symbols(s) or None
+        # Catch up: start the day after the last one every active scheme has its NAV for (at most 10 days back).
+        last_nav = min(
+            (
+                s.scalar(select(func.max(RealFundDayRow.on)).where(RealFundDayRow.scheme_id == sid))
+                for sid in scheme_ids
+            ),
+            default=None,
+            key=lambda d: d or date.min,
+        )
+    today = date.today()
+    catch_up = max(last_nav + timedelta(days=1), today - timedelta(days=10)) if last_nav else today
+    start = a.date or a.from_ or min(catch_up, today)
+    end = a.date or a.to or (today if not (a.date or a.from_) else start)
     from datetime import UTC, datetime
 
     from shadowpf.services.ops import record_run
@@ -277,7 +306,13 @@ def cmd_load_market(a: argparse.Namespace) -> int:
             d += timedelta(days=1)
             continue
         with owner_session() as s:
-            rep = store_day(s, day)
+            if fetcher is not None:
+                try:
+                    day.notes += supplement(s, day, fetcher)
+                except Exception as exc:  # a fallback source failing must not lose the exchange data
+                    log.exception("%s: public data supplement failed", d)
+                    problems.append(f"{d}: public data supplement failed: {exc}")
+            rep = store_day(s, day, add_new_equities=add_new_equities)
             for sid in scheme_ids:
                 try:
                     rf = files.fetch_real_fund(sid, d)
@@ -400,8 +435,15 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="shadowpf", description="Shadow Portfolio operations")
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("migrate", help="create or upgrade the database schema").set_defaults(fn=cmd_migrate)
-    sp = sub.add_parser("seed-demo", help="load the fictional demo programme (wipes all data)")
-    sp.add_argument("--end", type=date.fromisoformat, default=date(2026, 12, 18))
+    sp = sub.add_parser("seed-demo", help="load the demo programme (wipes all data)")
+    sp.add_argument(
+        "--data",
+        choices=["live", "sample"],
+        default=os.environ.get("SHADOWPF_DEMO_DATA", "live"),
+        help="live: real NSE/AMFI data (needs internet); sample: the offline synthetic market",
+    )
+    sp.add_argument("--end", type=date.fromisoformat, default=None, help="last session (default: latest published)")
+    sp.add_argument("--cache-dir", default=os.environ.get("SHADOWPF_CACHE_DIR"), help="keep downloads here")
     sp.add_argument("--force", action="store_true")
     sp.set_defaults(fn=cmd_seed_demo)
     sp = sub.add_parser("create-admin", help="make someone a programme admin")

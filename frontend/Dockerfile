@@ -13,5 +13,5 @@ RUN npm run build
 FROM nginxinc/nginx-unprivileged:stable-alpine
 COPY --from=build /web/dist /usr/share/nginx/html
 COPY nginx.conf.template /etc/nginx/templates/default.conf.template
-ENV API_UPSTREAM=api:8000 OIDC_ORIGIN=""
+ENV API_UPSTREAM=api:8000 OIDC_ORIGIN="" NGINX_RESOLVER=127.0.0.11
 EXPOSE 8080

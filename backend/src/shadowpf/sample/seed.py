@@ -38,6 +38,7 @@ from shadowpf.db.models import (
 from shadowpf.domain.engine import SchemeConfig
 from shadowpf.domain.money import CRORE, D
 from shadowpf.domain.portfolio import PortfolioState, Position
+from shadowpf.domain.rules import RulePack
 from shadowpf.domain.scheme import RULEPACK_DIR, scheme_from_mapping
 from shadowpf.domain.valuation import value_portfolio
 from shadowpf.services import market_store
@@ -120,20 +121,75 @@ def reset_database(s: Session) -> None:
     s.execute(text("ALTER TABLE audit_log ENABLE TRIGGER audit_log_no_truncate"))
 
 
-def seed(s_factory: Any, end: date = date(2026, 12, 18), reset: bool = True) -> SeedResult:
-    """``s_factory`` is a context manager factory yielding owner sessions (one per transaction)."""
+def seed(
+    s_factory: Any,
+    end: date | None = None,
+    reset: bool = True,
+    data: str = "sample",
+    cache_dir: Path | None = None,
+) -> SeedResult:
+    """``s_factory`` is a context manager factory yielding owner sessions (one per transaction).
+
+    ``data``: ``sample`` is the synthetic market (offline, used by the tests); ``live`` downloads
+    real NSE, AMFI and AMC data for Parag Parikh Flexi Cap Fund up to the latest published session.
+    """
     t0 = time.time()
-    sm = sample_market.build(end=end)
-    m = sm.market
     rule_pack = yaml.safe_load((RULEPACK_DIR / "flexi_cap.yaml").read_text(encoding="utf-8"))
-    config = scheme_from_mapping(SCHEME)
-    log.info("simulating the real fund")
-    rf = simulate(sm, config, REAL_FUND_START, end)
+    if data == "live":
+        from shadowpf.adapters.public import Fetcher
+
+        from . import live
+
+        demo = live.build(Fetcher(cache_dir), today=date.today(), end=end)
+        for n in demo.notes:
+            log.info("note: %s", n)
+        sm, scheme_dict, src, end = demo.sm, demo.scheme, live.SOURCE, demo.end
+        rule_pack = live.calibrate_rules(rule_pack, demo)
+        start_row = RealFundDayRow(
+            scheme_id=scheme_dict["id"],
+            on=live.REAL_FUND_START,
+            aum=demo.start_aum,
+            navs={k: str(v) for k, v in demo.start_navs.items()},
+            plan_share_of_flows={"direct": "0.55", "regular": "0.45"},
+            source="amfi + AMC disclosure",
+        )
+        rf_days, day_source = demo.days, "amfi NAV; flows estimated from monthly AUM"
+        holdings = {
+            as_of: [(iid, q, v, (v / demo.disclosed_aum[as_of]).quantize(D("0.00000001"))) for iid, q, v in rows]
+            for as_of, rows in demo.holdings.items()
+        }
+    else:
+        end = end or date(2026, 12, 18)
+        sm = sample_market.build(end=end)
+        scheme_dict, src = SCHEME, sample_market.SOURCE
+        log.info("simulating the real fund")
+        rf = simulate(sm, scheme_from_mapping(SCHEME), REAL_FUND_START, end)
+        start_row = RealFundDayRow(
+            scheme_id=SCHEME["id"],
+            on=REAL_FUND_START,
+            aum=rf.days[0].aum,
+            navs={k: str(v) for k, v in START_NAVS.items()},
+            plan_share_of_flows={"direct": "0.55", "regular": "0.45"},
+            source=src,
+        )
+        rf_days, day_source = rf.days, src
+        holdings = {}
+        for as_of, qty in rf.disclosures.items():
+            dummy = PortfolioState(as_of=as_of, cash=D(0))
+            for iid, q in qty.items():
+                dummy.positions[iid] = Position(iid, q, D(0), as_of)
+            val = value_portfolio(dummy, sm.market, as_of)
+            aum = next((x.aum for x in rf.days if x.on == as_of), rf.days[0].aum)
+            holdings[as_of] = [
+                (pv.instrument.id, pv.quantity, pv.total_value, (pv.total_value / aum).quantize(D("0.00000001")))
+                for pv in val.positions
+            ]
+    m = sm.market
+    config = scheme_from_mapping(scheme_dict, RulePack.from_mapping(rule_pack))
 
     with s_factory() as s:
         if reset:
             reset_database(s)
-        src = sample_market.SOURCE
         market_store.upsert_instruments(s, m.instruments.values(), src)
         market_store.upsert_calendar(s, m.calendar)
         market_store.upsert_prices(s, ((i, d, b) for i, ser in m.bars.items() for d, b in ser.items()), src)
@@ -144,30 +200,20 @@ def seed(s_factory: Any, end: date = date(2026, 12, 18), reset: bool = True) -> 
         market_store.insert_corporate_actions(s, m.corporate_actions, src)
         s.add(
             Scheme(
-                id=SCHEME["id"],
-                name=SCHEME["name"],
-                category=SCHEME["category"],
-                benchmark=SCHEME["benchmark"],
-                config=SCHEME,
+                id=scheme_dict["id"],
+                name=scheme_dict["name"],
+                category=scheme_dict["category"],
+                benchmark=scheme_dict["benchmark"],
+                config=scheme_dict,
                 rule_pack=rule_pack,
             )
         )
         s.flush()
-        first = rf.days[0]
-        s.add(
-            RealFundDayRow(
-                scheme_id=SCHEME["id"],
-                on=REAL_FUND_START,
-                aum=rf.days[0].aum,
-                navs={k: str(v) for k, v in START_NAVS.items()},
-                plan_share_of_flows={"direct": "0.55", "regular": "0.45"},
-                source=src,
-            )
-        )
-        for d in rf.days:
+        s.add(start_row)
+        for d in rf_days:
             s.add(
                 RealFundDayRow(
-                    scheme_id=SCHEME["id"],
+                    scheme_id=scheme_dict["id"],
                     on=d.on,
                     aum=d.aum,
                     sip=d.sip,
@@ -176,24 +222,19 @@ def seed(s_factory: Any, end: date = date(2026, 12, 18), reset: bool = True) -> 
                     exit_load_share=d.exit_load_share,
                     navs={k: str(v) for k, v in d.nav.items()},
                     plan_share_of_flows={k: str(v) for k, v in d.plan_share_of_flows.items()},
-                    source=src,
+                    source=day_source,
                 )
             )
-        for as_of, qty in rf.disclosures.items():
-            dummy = PortfolioState(as_of=as_of, cash=D(0))
-            for iid, q in qty.items():
-                dummy.positions[iid] = Position(iid, q, D(0), as_of)
-            val = value_portfolio(dummy, m, as_of)
-            aum = next((x.aum for x in rf.days if x.on == as_of), first.aum)
-            for pv in val.positions:
+        for as_of, rows in holdings.items():
+            for iid, q, value, weight in rows:
                 s.add(
                     RealFundHoldingRow(
-                        scheme_id=SCHEME["id"],
+                        scheme_id=scheme_dict["id"],
                         as_of=as_of,
-                        instrument_id=pv.instrument.id,
-                        quantity=pv.quantity,
-                        market_value=pv.total_value,
-                        weight=(pv.total_value / aum).quantize(D("0.00000001")),
+                        instrument_id=iid,
+                        quantity=q,
+                        market_value=value,
+                        weight=weight,
                     )
                 )
         users: dict[str, User] = {}
@@ -209,7 +250,7 @@ def seed(s_factory: Any, end: date = date(2026, 12, 18), reset: bool = True) -> 
             staff_users.append((u, roles))
         s.flush()
         cohort = Cohort(
-            scheme_id=SCHEME["id"],
+            scheme_id=scheme_dict["id"],
             name="Flexi Cap programme 2026-27",
             start_date=COHORT_START,
             end_date=date(2027, 5, 18),
@@ -226,7 +267,8 @@ def seed(s_factory: Any, end: date = date(2026, 12, 18), reset: bool = True) -> 
             u = users[code]
             s.add(RoleAssignment(user_id=u.id, role="participant", cohort_id=cohort.id))
             s.add(Portfolio(cohort_id=cohort.id, kind="shadow", code=code, owner_id=u.id, display_name=style))
-        s.add(Portfolio(cohort_id=cohort.id, kind="real_fund", code="FUND", owner_id=None, display_name=SCHEME["name"]))
+        fund_name = scheme_dict["name"]
+        s.add(Portfolio(cohort_id=cohort.id, kind="real_fund", code="FUND", owner_id=None, display_name=fund_name))
         s.flush()
         audit(
             s,
@@ -237,7 +279,7 @@ def seed(s_factory: Any, end: date = date(2026, 12, 18), reset: bool = True) -> 
             {"name": cohort.name, "participants": len(STYLES)},
             at=ist(COHORT_START - timedelta(days=4), 11, 5),
         )
-        start_cohort(s, cohort, "demo:admin", market=m, at=ist(COHORT_START, 19, 30))
+        start_cohort(s, cohort, "demo:admin", market=m, at=ist(COHORT_START, 23, 15))
         cohort_id = cohort.id
         owners = {code: users[code].id for code, _, _ in STYLES}
 
@@ -253,25 +295,26 @@ def seed(s_factory: Any, end: date = date(2026, 12, 18), reset: bool = True) -> 
             _demo_reviews(s, cohort_id, day, review_through, reviewed, review_rng)
             n_orders += placed
             n_rejected += rejected
-            run_cohort_day(s, cohort_id, day, market=m, at=ist(day, 19, 30))
+            run_cohort_day(s, cohort_id, day, market=m, at=ist(day, 23, 15))
         if i % 20 == 0:
             log.info("ran %s (%d/%d), %d orders so far", day, i + 1, len(days), n_orders)
     with s_factory() as s:
-        _demo_operations(s, days)
+        _demo_operations(s, days, src)
     return SeedResult(cohort_id, len(days), n_orders, n_rejected, time.time() - t0)
 
 
-def _demo_operations(s: Session, days: list[date]) -> None:
+def _demo_operations(s: Session, days: list[date], source: str) -> None:
     """The last few weeks of the nightly batch, as the operations screen would show them."""
+    what = "NSE bhavcopy, index closes, AMFI NAV" if source == "nse_eod" else "sample market"
     for day in days[-15:]:
         s.add(
             Job(
                 kind="load-market",
-                payload={"source": "files", "days": [f"{day}: sample market"], "problems": []},
+                payload={"source": source, "days": [f"{day}: {what}"], "problems": []},
                 status="succeeded",
-                run_after=ist(day, 19, 30),
+                run_after=ist(day, 23, 15),
                 attempts=1,
-                finished_at=ist(day, 19, 31),
+                finished_at=ist(day, 23, 16),
             )
         )
         s.add(
@@ -279,9 +322,9 @@ def _demo_operations(s: Session, days: list[date]) -> None:
                 kind="run-days",
                 payload={"processed": 1, "days": [f"Flexi Cap programme 2026-27 {day}"], "until": day.isoformat()},
                 status="succeeded",
-                run_after=ist(day, 19, 31),
+                run_after=ist(day, 23, 16),
                 attempts=1,
-                finished_at=ist(day, 19, 33),
+                finished_at=ist(day, 23, 18),
             )
         )
 
