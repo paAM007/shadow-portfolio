@@ -79,17 +79,17 @@ For real use with single sign-on, a live market data feed and your own scheme, s
 - [Running a programme](docs/running-a-programme.md): from loading a scheme to the final review.
 - [Market and fund data](docs/data.md): data sources, file layouts and what free data does not cover.
 - [How the simulation works](docs/how-it-works.md): the daily cycle, costs, flows, analytics, and the known limits.
-- [Development](CONTRIBUTING.md), [Security policy](SECURITY.md).
+- [Development](CONTRIBUTING.md), [Security policy](SECURITY.md), [Changelog](CHANGELOG.md).
 
 ## Stack
 
 - API and engine: Python 3.12+, FastAPI, SQLAlchemy and PostgreSQL. Money uses decimal arithmetic throughout.
 - Web app: React, TypeScript and ECharts.
 - Sign-in: OIDC with PKCE. It works with Keycloak (bundled), Entra ID, Okta and others.
-- Tests: over 130 backend tests, including row-level security, the hash chains, compliance decisions and the full API, plus front-end tests. CI runs ruff, mypy (strict), pytest against PostgreSQL, the web build, and CodeQL.
+- Tests: over 160 backend tests, including row-level security, the hash chains, compliance decisions and the full API, plus front-end tests. CI runs ruff, mypy (strict), pytest against PostgreSQL, the web build, and CodeQL.
 
 ## Status
 
-Version 0.2. The NSE end-of-day and AMFI NAV adapters have been run against the live files (December 2026: 3,462 equities, about 30,000 derivative contracts and 169 index closes from NSE; 14,540 schemes from AMFI), but not yet in a production programme. Total-return index levels, registrar flows, debt valuations and the instrument master still come from the AMC's own sources (see [data.md](docs/data.md)). Review the rule pack with your compliance team before a live programme.
+Version 0.3 (see the [changelog](CHANGELOG.md)). The NSE end-of-day and AMFI NAV adapters have been run against the live files (December 2026: 3,462 equities, about 30,000 derivative contracts and 169 index closes from NSE; 14,540 schemes from AMFI), but not yet in a production programme. Total-return index levels, registrar flows, debt valuations and the instrument master still come from the AMC's own sources (see [data.md](docs/data.md)). Review the rule pack with your compliance team before a live programme.
 
 Not affiliated with SEBI, AMFI, NSE, BSE or any asset management company. Licensed under [Apache 2.0](LICENSE).
