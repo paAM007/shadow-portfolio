@@ -113,6 +113,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "version": __version__,
             "environment": settings.environment.value,
             "idle_timeout_minutes": settings.idle_timeout_minutes,
+            "brand": settings.brand,
         }
 
     for r in (general.router, portfolios.router, review.router, compliance.router, admin.router, ops.router):

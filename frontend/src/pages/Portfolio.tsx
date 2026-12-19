@@ -20,7 +20,7 @@ const TABS = [
 
 /** What each section is for, said once at its top. */
 const SECTION: Record<string, { title: string; you: string; them: string }> = {
-  holdings: { title: "Holdings", you: "Everything you own, beside the real fund's weight in it.", them: "Everything this manager owns, beside the real fund's weight in it." },
+  holdings: { title: "Holdings", you: "Everything you own, by asset class, with its size and the gain or loss not yet booked.", them: "Everything this manager owns, beside the real fund's weight in each." },
   liquidity: { title: "Cash and liquidity", you: "Whether you could pay investors who redeem: cash on hand, what sells in days, and the daily flows you inherit from the real fund.", them: "Whether this portfolio could pay investors who redeem: cash on hand, what sells in days, and the daily flows it inherits from the real fund." },
   journal: { title: "Decision journal", you: "Why you made each trade, and what compliance asked. Entries are sealed once written.", them: "Why the manager made each trade, and what compliance asked. Entries are sealed once written." },
   order: { title: "New order", you: "Choose an instrument and a size. The limits check runs as you type; the order fills at today's closing price.", them: "" },
@@ -115,7 +115,7 @@ export function PortfolioPage() {
     <>
       <Header o={o.data} pid={pid} tab={tab} />
       <main className="page">
-        {asks.length > 0 && (
+        {asks.length > 0 && (tab === "overview" || tab === "journal") && (
           <div className="asks" role="status">
             <b>Compliance has {asks.length === 1 ? "a request" : `${asks.length} requests`} for you.</b>
             {tab !== "journal" && <NavLink to={`/p/${pid}/journal`}>Answer in the journal</NavLink>}

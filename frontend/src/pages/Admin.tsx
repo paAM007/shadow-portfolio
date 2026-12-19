@@ -111,7 +111,7 @@ function People() {
       right={<div style={{ display: "flex", gap: 8 }}><input className="field" style={{ marginTop: 0, width: 220 }} placeholder="Search people" aria-label="Search people" value={q} onChange={(e) => setQ(e.target.value)} /><button type="button" className="btn btn-primary" onClick={() => setAdding(true)} disabled={adding}>Add person</button></div>}>
       {adding && <div style={{ padding: "0 16px 16px" }}><AddPerson onDone={() => setAdding(false)} /></div>}
       <div className="scroll-x">
-        <table className="t" style={{ minWidth: 900 }}>
+        <table className="t">
           <thead><tr><th scope="col">Name</th><th scope="col" className="l">Email</th><th scope="col" className="l">Roles</th><th scope="col" className="l">Last seen</th></tr></thead>
           <tbody>
             {list.map((u) => (

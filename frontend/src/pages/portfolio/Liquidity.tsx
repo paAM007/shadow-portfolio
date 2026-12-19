@@ -89,13 +89,13 @@ export function LiquidityTab({ pid, o }: { pid: string; o: Overview }) {
         <div style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", gap: 16, marginTop: 16 }}>
           <div><div className="kpi-label">Days to sell 25%</div><div className="kpi-value n">{plain(d25, 1)}</div></div>
           <div><div className="kpi-label">Days to sell 50%</div><div className="kpi-value n">{plain(d50, 1)}</div></div>
-          <div><div className="kpi-label">Worst 3-day outflow</div><div className="kpi-value n">{pct(na ? worst3 / na : 0, 2)}</div></div>
+          <div><div className="kpi-label">Worst 3-day net outflow</div><div className="kpi-value n">{worst3 > 0 ? pct(na ? worst3 / na : 0, 2) : "None"}</div>{worst3 <= 0 && <div className="kpi-sub">money in beat money out every time</div>}</div>
           <div><div className="kpi-label">Liquid assets</div><div className="kpi-value n">{pct(na ? liquid / na : 0, 1)}</div></div>
         </div>
         <div className={`note ${d50 <= 5 ? "note-good" : "note-warn"}`}>
           {d50 <= 5
-            ? `Half sells in ${plain(Math.ceil(d50), 0)} sessions or less.`
-            : `Half takes ${plain(d50, 1)} sessions to sell. Watch the small-cap tail.`}
+            ? `Half the portfolio could be sold within ${plain(Math.ceil(d50), 0)} trading days at normal volumes.`
+            : `Selling half the portfolio would take about ${plain(Math.ceil(d50), 0)} trading days at normal volumes. The largest and least-traded holdings set the pace.`}
         </div>
         <div className="small muted" style={{ marginTop: 10 }}>Margin blocked {crore(d.margin_required, 1)}, excluded tail {pct(num(d.stress.excluded_weight), 1)}</div>
       </Panel>

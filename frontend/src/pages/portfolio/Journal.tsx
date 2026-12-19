@@ -96,11 +96,12 @@ function Entry({ pid, e, owner }: { pid: string; e: JournalEntry; owner: boolean
         <div><dt className="muted small">Would prove me wrong</dt><dd style={{ margin: "4px 0 0" }}>{e.exit_trigger}</dd></div>
         <div>
           <dt className="muted small">Since the decision</dt>
-          <dd style={{ margin: "4px 0 0" }} className="n">
+          <dd style={{ margin: "4px 0 0" }}>
             {e.since_entry ? (
               <>
                 <span className={tone(e.since_entry.excess)} style={{ fontWeight: 600 }}>{pp(e.since_entry.excess, 1)}</span>
-                <span className="muted"> vs benchmark ({pct(e.since_entry.instrument, 1, true)} against {pct(e.since_entry.benchmark, 1, true)})</span>
+                <span className="muted"> against the index</span>
+                <div className="muted small" style={{ fontVariantNumeric: "tabular-nums" }}>stock {pct(e.since_entry.instrument, 1, true)}, index {pct(e.since_entry.benchmark, 1, true)}</div>
               </>
             ) : (
               <span className="muted">Not scored yet</span>
@@ -184,7 +185,7 @@ export function JournalTab({ pid, owner }: { pid: string; owner: boolean }) {
       <div className="s8">
         <Panel
           flush
-          title="Decision journal"
+          title="Entries"
           info="Every order carries the reasoning behind it, written before the trade. Entries are hash-chained and cannot be changed."
           right={<Seg label="Side" value={side} onChange={setSide} options={[{ value: "all", label: "All" }, { value: "buy", label: "Buys" }, { value: "sell", label: "Sells" }]} />}
         >

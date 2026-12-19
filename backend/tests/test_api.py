@@ -63,7 +63,9 @@ def test_health_and_security_headers(client: TestClient) -> None:
 
 
 def test_public_config_says_how_to_sign_in(client: TestClient) -> None:
-    assert client.get("/api/v1/config").json()["auth_mode"] == "dev"
+    cfg = client.get("/api/v1/config").json()
+    assert cfg["auth_mode"] == "dev"
+    assert cfg["brand"] in ("ink", "evergreen")
 
 
 @pytest.mark.parametrize(

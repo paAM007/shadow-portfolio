@@ -159,7 +159,7 @@ function AttributionPanel({ a, label, part }: { a: Attribution; label: string; p
         </div>
         {segs.map((s) => (
           <div key={s.segment} className="row" style={{ gridTemplateColumns: "var(--seg-cols)" }}>
-            <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+            <span style={{ minWidth: 0 }}>
               <span style={{ fontWeight: 500 }}>{s.segment.replace("Equity: ", "")}</span>
               <span className="small muted n"> {pct(s.avg_weight, 1)} vs {pct(s.avg_weight_fund, 1)}</span>
             </span>
@@ -337,7 +337,7 @@ export function ReviewPage() {
     { key: "verdict", label: "Verdict", align: "left", value: (r) => (r.verdict ? ["ahead", "inconclusive", "too_early", "behind"].indexOf(r.verdict) : null), render: (r) => (r.kind === "real_fund" && vs === "fund" ? <span className="muted">—</span> : <VerdictTag v={r.verdict} />) },
     { key: "total", label: "Return", value: (r) => r.total_return, render: (r) => pct(r.total_return, 2, true), className: (r) => tone(r.total_return) },
     { key: "excess", label: vs === "fund" ? "vs fund, a year" : "vs index, a year", value: (r) => r.excess_return, render: (r) => (r.kind === "real_fund" && vs === "fund" ? "—" : pp(r.excess_return, 2)), className: (r) => (r.kind === "real_fund" && vs === "fund" ? "muted" : tone(r.excess_return)) },
-    { key: "ci", label: "90% range", value: (r) => r.excess_ci_low, render: (r) => (r.kind === "real_fund" && vs === "fund" ? "—" : <span className="muted">{pp(r.excess_ci_low, 1)} to {pp(r.excess_ci_high, 1)}</span>) },
+    { key: "ci", label: "90% range", value: (r) => r.excess_ci_low, render: (r) => (r.kind === "real_fund" && vs === "fund" ? "—" : <span className="muted">{pp(r.excess_ci_low, 1).replace(" pp", "")} to {pp(r.excess_ci_high, 1)}</span>) },
     { key: "vol", label: "Volatility", value: (r) => r.volatility, render: (r) => pct(r.volatility, 1) },
     { key: "sharpe", label: "Sharpe", value: (r) => r.sharpe, render: (r) => ratio(r.sharpe) },
     { key: "ir", label: "Info ratio", value: (r) => (r.kind === "real_fund" && vs === "fund" ? null : r.information_ratio), render: (r) => (r.kind === "real_fund" && vs === "fund" ? "—" : ratio(r.information_ratio)) },
@@ -416,7 +416,7 @@ export function ReviewPage() {
             <>
           <Panel flush className="s12" title={`Ranked by ${RANK_LABEL[d.rank_by].toLowerCase()}`} info={`Excess return is annualised against ${d.comparison_label}. The 90% range comes from a block bootstrap of daily returns. Active share: how much differs from the real fund today (0% a copy). Returns are Direct plan after TER and trading costs.`}
             right={<Seg<RankBy> label="Rank by" value={rankBy} onChange={setRankBy} options={(Object.keys(RANK_LABEL) as RankBy[]).map((k) => ({ value: k, label: RANK_SHORT[k] }))} />}>
-            <SortTable key={`${rankBy}-${more}`} rows={rows} cols={more ? cols : cols.filter((c) => !EXTRA.has(c.key))} rowKey={(r) => r.portfolio_id} initial={{ key: "rank", dir: 1 }} selected={focusId} rowClass={(r) => (r.kind === "real_fund" ? "fund" : undefined)} onRowClick={(r) => r.kind === "shadow" && setFocus(r.portfolio_id)} minWidth={more ? 1320 : 960} caption="Leaderboard" />
+            <SortTable key={`${rankBy}-${more}`} rows={rows} cols={more ? cols : cols.filter((c) => !EXTRA.has(c.key))} rowKey={(r) => r.portfolio_id} initial={{ key: "rank", dir: 1 }} selected={focusId} rowClass={(r) => (r.kind === "real_fund" ? "fund" : undefined)} onRowClick={(r) => r.kind === "shadow" && setFocus(r.portfolio_id)} minWidth={more ? 1320 : 0} caption="Leaderboard" />
             <div className="small muted" style={{ padding: "12px 22px", display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
               <span>{plain(shadow[0]?.sessions ?? 0, 0)} sessions. Names are visible to leadership and compliance only.</span>
               <button type="button" className="linkbtn" aria-expanded={more} onClick={() => setMore(!more)}>{more ? "Show fewer measures" : "Show all measures"}</button>

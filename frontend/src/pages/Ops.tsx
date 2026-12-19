@@ -84,7 +84,7 @@ export function OpsPage() {
           <Panel flush className="s12" title="Recent runs">
             {o.runs.length === 0 ? <div className="empty">No runs recorded yet.</div> : (
               <div className="scroll-x">
-                <table className="t" style={{ minWidth: 820 }}>
+                <table className="t">
                   <thead><tr><th scope="col">Run</th><th scope="col" className="l">Started</th><th scope="col" className="l">Took</th><th scope="col" className="l">Result</th><th scope="col" className="l">Detail</th></tr></thead>
                   <tbody>
                     {o.runs.map((r) => {

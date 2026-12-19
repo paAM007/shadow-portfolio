@@ -10,6 +10,7 @@ export interface PublicConfig {
   version: string;
   environment: string;
   idle_timeout_minutes?: number;
+  brand?: "ink" | "evergreen";
 }
 
 export interface CohortInfo {

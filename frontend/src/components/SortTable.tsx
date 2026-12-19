@@ -10,7 +10,7 @@ export interface Col<T> {
   className?: (r: T) => string;
 }
 
-export function SortTable<T>({ rows, cols, rowKey, initial, foot, onRowClick, selected, minWidth = 720, caption, rowClass }: {
+export function SortTable<T>({ rows, cols, rowKey, initial, foot, onRowClick, selected, minWidth = 0, caption, rowClass }: {
   rows: T[];
   cols: Col<T>[];
   rowKey: (r: T) => string;

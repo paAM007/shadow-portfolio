@@ -1,8 +1,31 @@
 import { Link, useParams } from "react-router-dom";
-import { useCompliance, useLeaderboard, useMe } from "../api/hooks";
+import { useAttribution, useCompliance, useLeaderboard, useMe } from "../api/hooks";
+import type { LeaderRow } from "../api/types";
 import { ErrorBox, Loading } from "../components/ui";
 import { crore, date, dateTime, pct, plain, pp, ratio, tone } from "../lib/format";
 import { VerdictTag } from "./Review";
+
+/** One sentence on where a leading manager's difference from the fund came from, from the attribution. */
+function Why({ r }: { r: LeaderRow }) {
+  const q = useAttribution(r.portfolio_id);
+  const name = r.participant ?? r.name;
+  if (!q.data) return <li><b>{name}</b>: {q.error ? "attribution not available." : "loading…"}</li>;
+  const a = q.data;
+  const alloc = a.segments.reduce((t, s) => t + s.allocation, 0);
+  const sel = a.segments.reduce((t, s) => t + s.selection, 0);
+  const top = [...a.segments].sort((x, y) => y.total - x.total).slice(0, 2).filter((s) => s.total > 0);
+  const worst = [...a.segments].sort((x, y) => x.total - y.total)[0];
+  const seg = (s: { segment: string; total: number; avg_weight: number; avg_weight_fund: number }) =>
+    `${s.segment.replace("Equity: ", "")} (${pp(s.total, 2)}, held ${pct(s.avg_weight, 1)} against the fund's ${pct(s.avg_weight_fund, 1)})`;
+  return (
+    <li>
+      <b>{name}</b> is <span className={tone(a.excess)}>{pp(a.excess, 2)}</span> against the fund since the start: {pp(alloc, 2)} from sector weights,{" "}
+      {pp(sel, 2)} from stock picks and {pp(a.trading_costs_fees, 2)} in costs.
+      {top.length ? ` Most of it came from ${top.map(seg).join(" and ")}.` : ""}
+      {worst && worst.total < 0 ? ` The largest drag was ${seg(worst)}.` : ""}
+    </li>
+  );
+}
 
 /** A one-page programme report for the board or the investment committee: prints cleanly on A4. */
 export function ReportPage() {
@@ -29,7 +52,7 @@ export function ReportPage() {
   return (
     <main className="page report">
       <div className="no-print" style={{ display: "flex", justifyContent: "space-between", gap: 8, marginBottom: 16 }}>
-        <Link className="btn" to={`/review/${cid}`}>← Leadership</Link>
+        <Link className="btn" to={`/review/${cid}`}>Back to the overview</Link>
         <button type="button" className="btn btn-primary" onClick={() => window.print()}>Print or save as PDF</button>
       </div>
       <article className="panel sheet">
@@ -66,7 +89,7 @@ export function ReportPage() {
         <section>
           <h2>Managers, ranked by information ratio against the real fund</h2>
           <div className="scroll-x">
-          <table className="t" style={{ minWidth: 1040 }}>
+          <table className="t">
             <thead>
               <tr>
                 <th scope="col">#</th>
@@ -89,7 +112,7 @@ export function ReportPage() {
                   <th scope="row" className="l">{r.code} <span className="muted">{r.participant ?? r.name}</span></th>
                   <td className={`n ${tone(r.total_return)}`}>{pct(r.total_return, 1, true)}</td>
                   <td className={`n ${tone(r.excess_return)}`}>{pp(r.excess_return, 2)}</td>
-                  <td className="n muted">{pp(r.excess_ci_low, 1)} to {pp(r.excess_ci_high, 1)}</td>
+                  <td className="n muted">{pp(r.excess_ci_low, 1).replace(" pp", "")} to {pp(r.excess_ci_high, 1)}</td>
                   <td className="l"><VerdictTag v={r.verdict} /></td>
                   <td className={`n ${tone(benchRows.get(r.portfolio_id)?.excess_return)}`}>{pp(benchRows.get(r.portfolio_id)?.excess_return, 2)}</td>
                   <td className="n">{ratio(r.information_ratio)}</td>
@@ -118,6 +141,13 @@ export function ReportPage() {
             )}
           </table>
           </div>
+        </section>
+
+        <section>
+          <h2>What the top three did differently</h2>
+          <ul className="bullets">
+            {shadow.slice(0, 3).map((r) => <Why key={r.portfolio_id} r={r} />)}
+          </ul>
         </section>
 
         <section className="small muted" style={{ lineHeight: 1.55 }}>

@@ -10,7 +10,7 @@ import { applyTheme, storedTheme, type Theme } from "../lib/theme";
 export function Logo({ size = 28 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 28 28" aria-hidden="true">
-      <rect width="28" height="28" rx="7" fill="#1c2b4d" />
+      <rect width="28" height="28" rx="7" style={{ fill: "var(--rail-2)" }} />
       <path d="M5 18.5 L11 12 L15.5 15 L23 7.5" fill="none" stroke="#f0a820" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
       <path d="M5 22.5 L11 16 L15.5 19 L23 11.5" fill="none" stroke="#3fc1bf" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
     </svg>

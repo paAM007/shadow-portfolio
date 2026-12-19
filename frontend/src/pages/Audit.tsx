@@ -116,7 +116,7 @@ export function AuditPage() {
               <div className="empty">No events match{filtered ? " these filters" : ""}.</div>
             ) : (
               <div className="scroll-x">
-                <table className="t" style={{ minWidth: 980 }}>
+                <table className="t">
                   <thead>
                     <tr>
                       <th scope="col">#</th>
@@ -142,7 +142,7 @@ export function AuditPage() {
                           <td className="l">{e.actor_name ?? <span className="muted">{e.actor.startsWith("system") ? "Daily batch (system)" : e.actor}</span>}</td>
                           <td className="l">{label(e.action)}</td>
                           <td className="l">{e.portfolio_code ?? <span className="muted">—</span>}</td>
-                          <td className="l muted" style={{ maxWidth: 240, overflow: "hidden", textOverflow: "ellipsis" }} title={`${e.entity} ${e.entity_id}`}>{e.entity} {e.entity_id}</td>
+                          <td className="l muted" title={`${e.entity} ${e.entity_id}`}>{e.entity} <span className="n">{e.entity_id.length > 12 ? `${e.entity_id.slice(0, 8)}…` : e.entity_id}</span></td>
                           <td className="l muted">{e.ip ?? "—"}</td>
                           <td className="n mono">{e.hash.slice(0, 12)}…</td>
                         </tr>

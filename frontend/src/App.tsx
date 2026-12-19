@@ -68,7 +68,10 @@ export function App() {
   const [cfg, setCfg] = useState<PublicConfig | null>(null);
   const [cfgErr, setCfgErr] = useState<unknown>(null);
   useEffect(() => {
-    loadConfig().then(setCfg, setCfgErr);
+    loadConfig().then((c) => {
+      document.documentElement.dataset.brand = c.brand ?? "ink";
+      setCfg(c);
+    }, setCfgErr);
   }, []);
   const signedIn = useSignedIn();
 

@@ -133,6 +133,21 @@ def _na_cr(c: Ctx) -> float:
 
 
 # ------------------------------------------------------------------------- shared behaviour
+def _deploy_reason(c: Ctx, iid: str, keep: float) -> str:
+    """Why new money goes into a holding, from what the stock has actually done lately."""
+    m1, m3 = c.ret(iid, 21), c.ret(iid, 63)
+    name, w = c.name(iid), c.weight(iid)
+    if m1 <= -0.04:
+        why = f"{name} is down {-m1:.0%} in a month with no change to the business case; adding at the lower price"
+    elif m3 >= 0.10:
+        why = f"{name} is up {m3:.0%} in three months, so adding only a measured amount and not chasing it"
+    elif w < 0.02:
+        why = f"{name} is only {w:.1%} of the fund, below where our conviction says it should be; building it up"
+    else:
+        why = f"{name} stays a core holding at {w:.1%} of the fund; topping it up with new investor money"
+    return f"{why}. Keeping about {keep:.0%} in cash and money market for redemptions."
+
+
 def deploy_cash(c: Ctx, favourites: list[str], keep: float = 0.035) -> list[Decision]:
     """Invest surplus liquidity (from SIP inflows) into favourite names, keeping ``keep`` liquid."""
     surplus = c.liquid() - keep
@@ -148,8 +163,7 @@ def deploy_cash(c: Ctx, favourites: list[str], keep: float = 0.035) -> list[Deci
             buy(
                 iid,
                 amt,
-                f"Deploying SIP inflows into {c.name(iid)}, one of our core holdings; keeping "
-                f"about {keep:.0%} liquid for redemptions.",
+                _deploy_reason(c, iid, keep),
                 3,
                 Horizon.Y1_TO_3,
                 "Thesis on the business changes or the position passes 8% of NAV",

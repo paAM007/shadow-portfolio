@@ -72,6 +72,7 @@ Set the redirect URI to `https://<your host>/auth/callback`.
 ## Security settings that ship on
 
 - **Web:** a strict Content Security Policy with no inline scripts. Other settings are `frame-ancestors 'none'`, `nosniff`, no referrer, and a Permissions-Policy. Access tokens are kept in session storage and never in local storage. People are signed out after `SHADOWPF_IDLE_TIMEOUT_MINUTES` (15 by default) without activity, with a minute's warning.
+- **House style:** `SHADOWPF_BRAND` sets the web app's colours and type so it feels familiar to the AMC using it: `ink` (navy, the default) or `evergreen` (green and gold, rounded type). Only colours and type change. The product name stays, and no AMC's logo or name is ever shown.
 - **Rate limits:** nginx allows 20 API requests a second per address (bursts to 80) and 10 demo sign-ins a minute; beyond that it answers 429. Behind a load balancer, set `real_ip_header` and `set_real_ip_from` in `frontend/nginx.conf.template` so limits apply to the person, not the balancer.
 - **Containers:**
   - read-only root filesystems
