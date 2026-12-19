@@ -15,7 +15,10 @@ RUN --mount=type=secret,id=extra_ca,required=false \
     uv sync --locked --no-dev --no-editable
 
 FROM python:3.13-slim
-RUN useradd --system --uid 10001 --home-dir /app shadowpf
+# The app runs from its own virtualenv, so the base image's pip (and the libraries it vendors) is not needed.
+RUN apt-get update && apt-get upgrade -y --no-install-recommends && rm -rf /var/lib/apt/lists/* \
+    && python -m pip uninstall -y -q pip && rm -rf /usr/local/lib/python3.13/ensurepip \
+    && useradd --system --uid 10001 --home-dir /app shadowpf
 WORKDIR /app
 COPY --from=build /app/.venv /app/.venv
 COPY alembic.ini ./

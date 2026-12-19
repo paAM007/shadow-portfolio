@@ -175,7 +175,7 @@ services:
 
   keycloak:
     profiles: [sso]
-    image: ${KEYCLOAK_IMAGE:-quay.io/keycloak/keycloak:26.4}
+    image: ${KEYCLOAK_IMAGE:-quay.io/keycloak/keycloak:26.8}
     # The admin password comes from the vault (a file only this container mounts), not the environment.
     entrypoint:
       - /bin/sh
