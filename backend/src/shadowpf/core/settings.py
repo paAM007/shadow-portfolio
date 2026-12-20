@@ -67,6 +67,9 @@ class Settings(BaseSettings):
     oidc_role_prefix: str = ""  # eg "shadowpf-" when the IdP's role names are namespaced
     oidc_client_id: str = "shadowpf-web"  # public client the web app signs in with (PKCE)
     dev_secret: SecretStr = SecretStr("")  # HMAC key for dev tokens; must be set when auth_mode=dev
+    # Demo sign-in lets anyone sign in as anyone without a password. It must be asked for twice, with
+    # auth_mode=dev and demo=true, so it is never switched on by a stray setting.
+    demo: bool = False
 
     cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:5173"])
     data_dir: Path = Path("./data")
@@ -117,13 +120,18 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def _safe_defaults(self) -> Settings:
         if self.environment is Environment.PRODUCTION:
-            if self.auth_mode is AuthMode.DEV:
-                raise ValueError("SHADOWPF_AUTH_MODE=dev is not allowed in production; configure OIDC.")
+            if self.auth_mode is AuthMode.DEV or self.demo:
+                raise ValueError("Demo sign-in (SHADOWPF_AUTH_MODE=dev) is not allowed in production; configure OIDC.")
             if "localhost" in self.oidc_issuer:
                 raise ValueError("Set SHADOWPF_OIDC_ISSUER to your identity provider in production.")
         hook = self.alert_webhook_url.get_secret_value()
         if hook and not hook.startswith("https://"):
             raise ValueError("SHADOWPF_ALERT_WEBHOOK_URL must be an https:// URL.")
+        if self.auth_mode is AuthMode.DEV and not self.demo and self.environment is not Environment.TEST:
+            raise ValueError(
+                "SHADOWPF_AUTH_MODE=dev signs anyone in without a password. Set SHADOWPF_DEMO=true to confirm "
+                "this is a demo, or configure OIDC."
+            )
         if self.auth_mode is AuthMode.DEV and len(self.dev_secret.get_secret_value()) < 32:
             raise ValueError("SHADOWPF_DEV_SECRET must be at least 32 characters when auth_mode=dev.")
         return self

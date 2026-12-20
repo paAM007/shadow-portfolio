@@ -86,7 +86,7 @@ For real use with single sign-on, a live market data feed and your own scheme, s
 
 - API and engine: Python 3.12+, FastAPI, SQLAlchemy and PostgreSQL. Money uses decimal arithmetic throughout.
 - Web app: React, TypeScript and ECharts.
-- Sign-in: OIDC with PKCE. It works with Keycloak (bundled), Entra ID, Okta and others.
+- Sign-in: OIDC with PKCE. It works with Keycloak (bundled, with two-factor sign-in required), Entra ID, Okta and others. Demo sign-in must be switched on explicitly, shows a banner while on, and is refused in production.
 - Tests: over 160 backend tests, including row-level security, the hash chains, compliance decisions and the full API, plus front-end tests. CI runs ruff, mypy (strict), pytest against PostgreSQL, the web build, and CodeQL.
 
 ## Status

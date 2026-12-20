@@ -91,6 +91,40 @@ def test_settings_prefer_vault_over_the_environment(monkeypatch: pytest.MonkeyPa
     assert Settings().review_sla_days == 9
 
 
+@pytest.mark.parametrize(
+    ("env", "message"),
+    [
+        ({"SHADOWPF_ENVIRONMENT": "development", "SHADOWPF_AUTH_MODE": "dev"}, "SHADOWPF_DEMO=true"),
+        ({"SHADOWPF_ENVIRONMENT": "production", "SHADOWPF_AUTH_MODE": "dev", "SHADOWPF_DEMO": "true"}, "not allowed"),
+        ({"SHADOWPF_ENVIRONMENT": "production", "SHADOWPF_DEMO": "true"}, "not allowed"),
+    ],
+)
+def test_demo_sign_in_must_be_asked_for_and_never_in_production(
+    monkeypatch: pytest.MonkeyPatch, env: dict[str, str], message: str
+) -> None:
+    from pydantic import ValidationError
+
+    from shadowpf.core.settings import Settings
+
+    monkeypatch.setattr("shadowpf.core.settings.app_secrets", lambda: {})
+    monkeypatch.setenv("SHADOWPF_DEV_SECRET", "x" * 40)
+    monkeypatch.setenv("SHADOWPF_OIDC_ISSUER", "https://login.example.com/realm")
+    for k, v in env.items():
+        monkeypatch.setenv(k, v)
+    with pytest.raises(ValidationError, match=message):
+        Settings()
+
+
+def test_demo_sign_in_starts_when_asked_for(monkeypatch: pytest.MonkeyPatch) -> None:
+    from shadowpf.core.settings import AuthMode, Settings
+
+    monkeypatch.setattr("shadowpf.core.settings.app_secrets", lambda: {})
+    for k, v in {"SHADOWPF_ENVIRONMENT": "development", "SHADOWPF_AUTH_MODE": "dev", "SHADOWPF_DEMO": "true"}.items():
+        monkeypatch.setenv(k, v)
+    monkeypatch.setenv("SHADOWPF_DEV_SECRET", "x" * 40)
+    assert Settings().auth_mode is AuthMode.DEV
+
+
 def test_settings_read_mounted_secret_files(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> None:
     from shadowpf.core.settings import Settings
 

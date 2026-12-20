@@ -219,6 +219,11 @@ export function Shell({ cfg }: { cfg: PublicConfig }) {
         )}
       </aside>
       <div className="main-col">
+        {cfg.auth_mode === "dev" && (
+          <div className="banner banner-demo" role="note">
+            <b>Demo mode.</b> Anyone can sign in as anyone, without a password. Use made-up data only; a real deployment signs in through single sign-on.
+          </div>
+        )}
         {m && <Freshness m={m} />}
         {idle.warn && (
           <div className="toast note note-warn" role="alertdialog" aria-live="assertive" aria-label="About to sign out">

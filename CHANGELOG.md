@@ -5,6 +5,8 @@ All notable changes. Dates are in IST.
 ## 0.3.0, 20 December 2026
 
 ### Added
+- **Two-factor sign-in by default** in the bundled Keycloak: each new user sets up an authenticator app at first sign-in.
+- **Demo mode banner** on every page while demo sign-in is on.
 - **Leadership's calls.** Record a call on each manager (hire, shortlist, watch or not now) with the reason, from the leaderboard. Append-only with history, audited, visible to leadership only, and carried into the board report.
 - **AI summaries of a manager's reasoning.** Leadership and compliance pick a manager and get a short read of how they decide, what has worked, how disciplined their exits and overrides are, and questions for the next review. A manager can summarise their own journal. Works with Anthropic, OpenAI, Azure OpenAI, Google Gemini, or any OpenAI-compatible server you host (Ollama, vLLM), so journals need never leave your network. Off until an admin sets it up; **Test the connection** checks the settings.
 - Summaries are kept, append-only: the next reader sees the latest one at once, with who asked for it and when.
@@ -14,6 +16,7 @@ All notable changes. Dates are in IST.
 - The demo runs on real public market data: NSE prices, AMFI NAVs and a real flexi cap fund's disclosures.
 
 ### Changed
+- Demo sign-in must be asked for twice: `SHADOWPF_AUTH_MODE=dev` now also needs `SHADOWPF_DEMO=true`, and production still refuses it. **Existing demo installs: add `SHADOWPF_DEMO=true` to `.env`.**
 - Every screen leads with a one-sentence verdict.
 - The section menu uses links, so sections open in a new tab; on a phone it scrolls sideways with a hint.
 - The app follows the system light or dark setting until someone picks a theme.

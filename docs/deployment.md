@@ -28,7 +28,7 @@ docker compose --profile demo up -d --build
 
 The first start generates every secret into the vault. See [Secrets](#secrets).
 
-Demo sign-in (`SHADOWPF_AUTH_MODE=dev`) lists built-in users and needs no password. The API refuses to start in this mode when `SHADOWPF_ENVIRONMENT=production`.
+Demo sign-in (`SHADOWPF_AUTH_MODE=dev`) lists built-in users and needs no password, so anyone who can reach the app can sign in as anyone. It has to be asked for twice: the API starts in this mode only with `SHADOWPF_DEMO=true` as well, and it refuses to start in this mode at all when `SHADOWPF_ENVIRONMENT=production`. While it is on, every page shows a "Demo mode" banner. Use it only with made-up data.
 
 ## Single sign-on
 
@@ -47,8 +47,9 @@ The realm `shadowpf` is imported with the five roles and the `shadowpf-web` clie
 1. Open http://localhost:8180 and sign in as `admin`. The password was generated into the vault; read it with
    `docker compose exec vault-init sh -c 'BAO_ADDR=http://vault:8200 BAO_TOKEN=$(sed -n "s/.*\"root_token\": *\"\([^\"]*\)\".*/\1/p" /keys/init/init.json) bao kv get -field=keycloak_admin_password -mount=secret shadowpf/bootstrap'`.
    Then create users.
-2. Give each user one of the realm roles: `participant`, `admin`, `reviewer`, `compliance` or `operator`.
-3. If you change `WEB_PORT`, update the client's redirect URI and web origin to match.
+2. Two-factor sign-in is required. Each new user sets up an authenticator app (such as Google Authenticator, Microsoft Authenticator or 1Password) at their first sign-in, and is asked for its code every time after that. To reset a lost phone, delete the user's OTP credential under **Users → Credentials**; they set it up again at the next sign-in. Your own identity provider (Entra ID, Okta) applies its own MFA policy instead.
+3. Give each user one of the realm roles: `participant`, `admin`, `reviewer`, `compliance` or `operator`.
+4. If you change `WEB_PORT`, update the client's redirect URI and web origin to match.
 
 The first time someone signs in, the platform creates their user record and takes their roles from the token. Roles granted in the app by a programme admin are added to those.
 

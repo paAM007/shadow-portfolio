@@ -171,6 +171,7 @@ input, textarea, select { font-family: inherit; font-size: 14.5px; }
 .banner { padding: 10px 40px; font-size: 13.5px; border-bottom: 1px solid var(--line); }
 .banner-warn { background: var(--warn-bg); color: var(--warn-ink); }
 .banner-bad { background: var(--bad-bg); color: var(--bad); }
+.banner-demo { background: var(--panel-3); color: var(--ink-2); }
 .banner a { color: inherit; font-weight: 600; text-decoration: underline; }
 .linkbtn { background: none; border: none; color: var(--accent); padding: 2px 4px; font-size: 13.5px; font-weight: 600; }
 .linkbtn:hover { color: var(--accent-hover); text-decoration: underline; }

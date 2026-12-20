@@ -17,6 +17,8 @@ x-shadowpf: &shadowpf
     # Secrets are read from the vault with this service's AppRole (files mounted at /run/vault).
     SHADOWPF_VAULT_ADDR: http://vault:8200
     SHADOWPF_AUTH_MODE: ${SHADOWPF_AUTH_MODE:-oidc}
+    # Demo sign-in (AUTH_MODE=dev) also needs SHADOWPF_DEMO=true, and is refused in production.
+    SHADOWPF_DEMO: ${SHADOWPF_DEMO:-false}
     SHADOWPF_OIDC_ISSUER: ${SHADOWPF_OIDC_ISSUER:-http://localhost:8180/realms/shadowpf}
     SHADOWPF_OIDC_JWKS_URL: ${SHADOWPF_OIDC_JWKS_URL:-}
     SHADOWPF_OIDC_AUDIENCE: ${SHADOWPF_OIDC_AUDIENCE:-shadowpf-api}
