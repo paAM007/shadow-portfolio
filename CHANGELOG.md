@@ -5,6 +5,7 @@ All notable changes. Dates are in IST.
 ## 0.3.0, 20 December 2026
 
 ### Added
+- **User guide and setup guide** (`docs/user-guide.md`, `docs/setup.md`).
 - **Two-factor sign-in by default** in the bundled Keycloak: each new user sets up an authenticator app at first sign-in.
 - **Demo mode banner** on every page while demo sign-in is on.
 - **Leadership's calls.** Record a call on each manager (hire, shortlist, watch or not now) with the reason, from the leaderboard. Append-only with history, audited, visible to leadership only, and carried into the board report.

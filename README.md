@@ -70,12 +70,14 @@ cp .env.example .env        # settings only: every secret is generated into the 
 docker compose --profile demo up -d --build
 ```
 
-Open http://localhost:8080 and sign in as any demo person. The fund managers are P-01 to P-12, and the leadership, compliance and admin users are listed separately. Loading the demo takes about a minute.
+Open http://localhost:8080 and sign in as any demo person. The fund managers are P-01 to P-12, and the leadership, compliance and admin users are listed separately. The first start downloads the public market files and replays the programme, which takes several minutes.
 
-For real use with single sign-on, a live market data feed and your own scheme, see [docs/deployment.md](docs/deployment.md) and [docs/running-a-programme.md](docs/running-a-programme.md).
+For real use with single sign-on, a live market data feed and your own scheme, follow the [setup guide](docs/setup.md). To learn the product screen by screen, read the [user guide](docs/user-guide.md).
 
 ## Documentation
 
+- [User guide](docs/user-guide.md): every role and screen, with screenshots, and how scoring, data and security work.
+- [Setup guide](docs/setup.md): from the demo to a production install, step by step: sign-in and two-factor, secrets, AI keys, moving from demo to live, people and roles, backups, upgrades and troubleshooting.
 - [Deployment](docs/deployment.md): Docker Compose, single sign-on, security settings, backups.
 - [Running a programme](docs/running-a-programme.md): from loading a scheme to the final review.
 - [Market and fund data](docs/data.md): data sources, file layouts and what free data does not cover.
@@ -87,7 +89,7 @@ For real use with single sign-on, a live market data feed and your own scheme, s
 - API and engine: Python 3.12+, FastAPI, SQLAlchemy and PostgreSQL. Money uses decimal arithmetic throughout.
 - Web app: React, TypeScript and ECharts.
 - Sign-in: OIDC with PKCE. It works with Keycloak (bundled, with two-factor sign-in required), Entra ID, Okta and others. Demo sign-in must be switched on explicitly, shows a banner while on, and is refused in production.
-- Tests: over 160 backend tests, including row-level security, the hash chains, compliance decisions and the full API, plus front-end tests. CI runs ruff, mypy (strict), pytest against PostgreSQL, the web build, and CodeQL.
+- Tests: over 170 backend tests, including row-level security, the hash chains, compliance decisions and the full API, plus front-end tests. CI runs ruff, mypy (strict), pytest against PostgreSQL, the web build, and CodeQL.
 
 ## Status
 
