@@ -82,7 +82,7 @@ For real use with single sign-on, a live market data feed and your own scheme, f
 - [Running a programme](docs/running-a-programme.md): from loading a scheme to the final review.
 - [Market and fund data](docs/data.md): data sources, file layouts and what free data does not cover.
 - [How the simulation works](docs/how-it-works.md): the daily cycle, costs, flows, analytics, and the known limits.
-- [Development](CONTRIBUTING.md), [Security policy](SECURITY.md), [Changelog](CHANGELOG.md).
+- [Development](CONTRIBUTING.md), [Code of conduct](CODE_OF_CONDUCT.md), [Security policy](SECURITY.md), [Changelog](CHANGELOG.md).
 
 ## Stack
 

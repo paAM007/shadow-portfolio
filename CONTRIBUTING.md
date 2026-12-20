@@ -1,5 +1,7 @@
 # Contributing
 
+Everyone taking part is expected to follow the [code of conduct](CODE_OF_CONDUCT.md). To report a security problem, see [SECURITY.md](SECURITY.md) and do not open a public issue.
+
 Thank you for helping. Shadow Portfolio is used to judge real people's careers, so correctness comes first. Every change to the engine needs a test that would have failed without it.
 
 ## Layout
