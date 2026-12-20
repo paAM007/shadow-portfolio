@@ -55,6 +55,9 @@ export function GuidePage() {
           people and programmes but never sees results. Every sign-in, order, decision and change is written to a tamper-evident <Link to="/audit">audit trail</Link>.
         </p>
 
+        <h2>Disclaimer</h2>
+        <p>Shadow Portfolio is an independent project. It is not affiliated with, endorsed by or sponsored by PPFAS Asset Management or Parag Parikh Mutual Fund. The demo uses Parag Parikh Flexi Cap Fund only as an example, built from its public disclosures and AMFI NAVs. Nothing here is investment advice or a recommendation to buy or sell any security or fund.</p>
+
         <h2>Words you will see</h2>
         <dl className="terms">
           {TERMS.map(([t, d]) => (

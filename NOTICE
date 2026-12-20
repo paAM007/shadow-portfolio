@@ -10,3 +10,10 @@ The demo programme reads public data (NSE end-of-day files, AMFI NAV history and
 AMC's published monthly portfolio disclosures). Fund, index and company names in that
 data belong to their owners and are used only to identify the data. The demo's people,
 their decisions and their portfolios are fictional.
+
+Shadow Portfolio is an independent project. It is not affiliated with, endorsed by
+or sponsored by PPFAS Asset Management Pvt. Ltd. or Parag Parikh Mutual Fund. The
+demo uses Parag Parikh Flexi Cap Fund only as an example, built from its public
+portfolio disclosures and AMFI NAV history. Nothing in this project is investment
+advice or a recommendation to buy or sell any security or fund. Past performance,
+real or simulated, does not indicate future results.

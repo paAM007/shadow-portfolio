@@ -73,7 +73,7 @@ export function SignIn({ cfg }: { cfg: PublicConfig }) {
             <span><span className="sw dash" />The index</span>
           </div>
         </div>
-        <div className="hero-foot">Paper money only. Every action is sealed in an audit trail.</div>
+        <div className="hero-foot">Paper money only. Every action is sealed in an audit trail. Not affiliated with or endorsed by any fund house; the demo fund is an example from public data, not investment advice.</div>
       </section>
       <section className="picker">
         <h2>Sign in</h2>

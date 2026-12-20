@@ -94,3 +94,5 @@ For real use with single sign-on, a live market data feed and your own scheme, s
 Version 0.3 (see the [changelog](CHANGELOG.md)). The NSE end-of-day and AMFI NAV adapters have been run against the live files (December 2026: 3,462 equities, about 30,000 derivative contracts and 169 index closes from NSE; 14,540 schemes from AMFI), but not yet in a production programme. Total-return index levels, registrar flows, debt valuations and the instrument master still come from the AMC's own sources (see [data.md](docs/data.md)). Review the rule pack with your compliance team before a live programme.
 
 Not affiliated with SEBI, AMFI, NSE, BSE or any asset management company. Licensed under [Apache 2.0](LICENSE).
+
+**Disclaimer.** Shadow Portfolio is an independent project. It is not affiliated with, endorsed by or sponsored by PPFAS Asset Management or Parag Parikh Mutual Fund. The demo uses Parag Parikh Flexi Cap Fund only as an example, built from its public disclosures and AMFI NAVs. Nothing here is investment advice or a recommendation to buy or sell any security or fund. Past performance, real or simulated, does not indicate future results. See [NOTICE](NOTICE).
